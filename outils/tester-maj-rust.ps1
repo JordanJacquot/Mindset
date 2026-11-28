@@ -222,16 +222,30 @@ function Test-ApresMaj([string]$Version, [string]$Id, $Avant, [hashtable]$Choisi
         -not [string]$r.MajMindsetDemande -and -not $h.mindsetAttendu -and @($h.historique | Where-Object { $_.id -eq 'mindset' -and $_.version -eq $Version }).Count
     }
     $apres = Get-Releve
-    Test-Cas "$Version : rien de perdu dans les données de la suite ($($Avant.Count) fichiers relevés avant)" {
-        $p = @(Compare-Releves $Avant $apres $Choisis)
+    # Evermind a quitté la suite sur PC (28/11) : le nouveau Mindset la retire au lancement, avec ses données. Le
+    # relevé d'avant, sans elle, est ce qui doit rester ; tout le reste doit être là.
+    $attendu = [ordered]@{}
+    foreach ($k in $Avant.Keys) {
+        if ($k -like 'Evermind\*') { continue }
+        $attendu[$k] = @{ Hash = $Avant[$k].Hash; Json = $(if ($Avant[$k].Json -is [hashtable]) { $Avant[$k].Json.Clone() } else { $Avant[$k].Json }) }
+    }
+    if ($attendu['Mindset\installations.json'].Json -is [hashtable]) { $attendu['Mindset\installations.json'].Json.Remove('champ:evermind') }
+    if ($attendu['Mindset\reglages.json'].Json -is [hashtable]) { $attendu['Mindset\reglages.json'].Json.Remove('champ:Demarrage') }
+    Test-Cas "$Version : rien de perdu dans les données de la suite ($($attendu.Count) fichiers relevés avant, hors Evermind)" {
+        $p = @(Compare-Releves $attendu $apres $Choisis)
         if ($p.Count) { throw ($p -join ' ; ') }
         $true
     }
-    Test-Cas "$Version : les applis toujours là (Nevermind, Mindcare, Evermind : dossiers de programmes identiques, installations.json)" {
+    Test-Cas "$Version : Evermind retirée toute seule (programme, données, installations.json, Demarrage), le dossier WebView2 commun gardé" {
+        $r = Read-Json (Join-Path $DataDir 'reglages.json'); $inst = Read-Json (Join-Path $DataDir 'installations.json')
+        -not (Test-Path -LiteralPath (Join-Path $ProgrammesC 'Evermind')) -and -not (Test-Path -LiteralPath (Join-Path $SuiteDir 'Evermind')) -and
+            -not $inst.evermind -and -not (@($r.Demarrage) -contains 'evermind') -and (Test-Path -LiteralPath "$SuiteDir\WebView2\temoin-evermind.txt")
+    }
+    Test-Cas "$Version : les autres applis toujours là (Nevermind, Mindcare : dossiers de programmes identiques, installations.json)" {
         $ok = $true
-        foreach ($a in $script:Applis.Keys) { if ((Get-EmpreinteDossier (Join-Path $ProgrammesC $a)) -ne $script:Applis[$a]) { Write-Host "         | $a changé" -ForegroundColor DarkGray; $ok = $false } }
+        foreach ($a in @($script:Applis.Keys | Where-Object { $_ -ne 'Evermind' })) { if ((Get-EmpreinteDossier (Join-Path $ProgrammesC $a)) -ne $script:Applis[$a]) { Write-Host "         | $a changé" -ForegroundColor DarkGray; $ok = $false } }
         $inst = Read-Json (Join-Path $DataDir 'installations.json')
-        $ok -and $inst.nevermind.dossier -eq "$ProgrammesC\Nevermind" -and $inst.mindcare.dossier -eq "$ProgrammesC\Mindcare" -and $inst.evermind.dossier -eq "$ProgrammesC\Evermind"
+        $ok -and $inst.nevermind.dossier -eq "$ProgrammesC\Nevermind" -and $inst.mindcare.dossier -eq "$ProgrammesC\Mindcare"
     }
     Test-Cas "$Version : les raccourcis intacts (Bureau, menu Démarrer : Mindset et Nevermind)" {
         -not @($Raccourcis | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Lnk $_) -ne $script:Lnk[$_] }).Count
