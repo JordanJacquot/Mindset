@@ -145,10 +145,11 @@ static class Essai {
     $AppDir = Join-Path $tmp 'apps-avec-evermind'
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     $entrees = @([IO.File]::ReadAllText((Join-Path $fichiers 'apps.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_ })
-    $entrees += '{"id":"evermind","nom":"Evermind","couleur":"#B04BFF","description":"Agenda","depot":"JordanJacquot/Evermind",' +
+    $ev = '{"id":"evermind","nom":"Evermind","couleur":"#B04BFF","description":"Agenda","depot":"JordanJacquot/Evermind",' +
         '"zip":"Evermind.zip","dossier_zip":"Evermind","exe":"Evermind.exe","script":"fichiers\\Evermind.ps1",' +
         '"mutex":"Local\\Evermind-Instance","afficher_signal":"Local\\Evermind-Afficher","donnees":"%LOCALAPPDATA%\\Evermind",' +
         '"admin":false,"rappels":true,"cache_depuis":"0.12.6"}' | ConvertFrom-Json
+    $entrees = @($entrees[0]) + $ev + @($entrees | Select-Object -Skip 1)   # (à sa place d'avant : juste après Nevermind)
     [IO.File]::WriteAllText((Join-Path $AppDir 'apps.json'), (ConvertTo-Json @($entrees) -Depth 6), (New-Object Text.UTF8Encoding $false))
     . (Join-Path $fichiers 'modules\applis.ps1')
     foreach ($a in $Applis) { $a.Mutex = "Local\MindsetTest-$([guid]::NewGuid().ToString('N'))"; $a.AncienMutex = ''; $a.Donnees = Join-Path $tmp "ancien\$($a.Nom)" }
