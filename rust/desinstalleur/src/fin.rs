@@ -15,7 +15,7 @@ pub fn texte_accueil(supprimer_donnees: bool) -> String {
         "Tes données sont gardées : si tu réinstalles Mindset plus tard, tu retrouveras tout."
     };
     format!(
-        "Mindset va être retiré de ce PC, avec les applis qu'il a installées (Nevermind, Evermind...) : les programmes, les raccourcis et le lancement avec Windows.\r\n\r\n{fin}"
+        "Mindset va être retiré de ce PC, avec les applis qu'il a installées (Nevermind, Mindcare...) : les programmes, les raccourcis et le lancement avec Windows.\r\n\r\n{fin}"
     )
 }
 

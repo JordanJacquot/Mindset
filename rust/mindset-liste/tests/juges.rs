@@ -507,7 +507,8 @@ fn apps_json_livre_du_depot() {
     assert_eq!(a.source, Some(Source::Livree));
     assert!(a.numero >= 1);
     let ids: Vec<&str> = a.applis.iter().map(|x| x.id.as_str()).collect();
-    assert!(ids.contains(&"nevermind") && ids.contains(&"evermind") && ids.contains(&"mindcare"), "{ids:?}");
+    assert!(!ids.contains(&"evermind"), "Evermind est retiré de la suite sur PC");
+    assert!(ids.contains(&"nevermind") && ids.contains(&"paymind") && ids.contains(&"mindcare"), "{ids:?}");
     let n = a.applis.iter().find(|x| x.id == "nevermind").unwrap();
     assert_eq!(n.donnees, r"C:\Essai\OptiGame");
     assert_eq!(n.app_id, "JordanJacquot.Nevermind");

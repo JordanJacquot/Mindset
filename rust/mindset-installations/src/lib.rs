@@ -31,6 +31,7 @@ pub mod copies;
 pub mod installations;
 pub mod poste;
 pub mod regles;
+pub mod retrait;
 pub mod telechargement;
 #[cfg(windows)]
 pub mod windows;
@@ -122,6 +123,10 @@ pub struct BlocInstallations {
     historique_a_envoyer: BTreeMap<String, (Value, String)>,
     dernieres_versions: BTreeMap<String, String>,
     deplacements: BTreeMap<String, (String, String, String)>,
+    /// Le retrait en cours d'une appli retirée de la suite (voir [`retrait`])
+    retrait: Option<retrait::EnCours>,
+    /// Les applis retirées déjà tentées pendant ce lancement (une fois chacune)
+    retraits_tentes: BTreeSet<String>,
 }
 
 /// Le bloc tel que l'hôte le crée (`BlocInstallations::default()`, dans `blocs()`) : son poste Windows est branché à
@@ -156,6 +161,8 @@ impl BlocInstallations {
         historique_a_envoyer: BTreeMap::new(),
         dernieres_versions: BTreeMap::new(),
         deplacements: BTreeMap::new(),
+        retrait: None,
+        retraits_tentes: BTreeSet::new(),
     };
 
     /// Un bloc pour les tests, avec ce faux poste : tout est fait, comme hors essai (les ports sont des faux).
@@ -949,6 +956,8 @@ impl BlocInstallations {
         }
         self.mini_installateur_au_demarrage(ctx, effets);
         self.relever(ctx);
+        // (les applis retirées de la suite sur PC : retirées de ce PC, sans question)
+        self.commencer_retraits(ctx, effets);
     }
 
     /// Mindset installé, sans les droits : l'ancienne tâche se remplace (`Start-RemplacementTache`), ou les tâches
@@ -1203,6 +1212,7 @@ impl Bloc for BlocInstallations {
         self.maj_attentes_admin(ctx, effets);
         self.attendre_fermetures(ctx, effets);
         self.attendre_desinstalleur(ctx, effets);
+        self.suivre_retrait(ctx, effets);
         for (id, (ancien, debut)) in self.attentes_publication.clone() {
             if ctx.ecoule().saturating_sub(debut) >= DELAI_PUBLICATION {
                 self.attentes_publication.remove(&id);
@@ -1228,7 +1238,7 @@ impl Bloc for BlocInstallations {
         if !self.attentes_fermeture.is_empty() {
             delai = delai.min(Duration::from_millis(300));
         }
-        if self.attente_desinstall.is_some() || !self.attentes_publication.is_empty() {
+        if self.attente_desinstall.is_some() || !self.attentes_publication.is_empty() || self.retrait.is_some() {
             delai = delai.min(Duration::from_secs(1));
         }
         if !self.progres.is_empty() {

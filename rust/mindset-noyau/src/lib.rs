@@ -40,6 +40,7 @@ pub mod installateur;
 pub mod moment;
 pub mod partage;
 pub mod reseau;
+pub mod retirees;
 pub mod signaux;
 pub mod systeme;
 pub mod tache;

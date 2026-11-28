@@ -26,25 +26,6 @@
     "cache_depuis": "1.0.105"
   },
   {
-    "id": "evermind",
-    "nom": "Evermind",
-    "couleur": "#B04BFF",
-    "description": "L'agenda qui se souvient de tout pour toi",
-    "presentation": "Ton agenda qui se souvient de tout : dis ou écris ton rendez-vous, Evermind te le rappelle au bon moment, même pendant que tu joues.",
-    "depot": "JordanJacquot/Evermind",
-    "confidentialite": "https://github.com/JordanJacquot/Evermind/blob/main/CODE_SIGNING.md",
-    "zip": "Evermind.zip",
-    "dossier_zip": "Evermind",
-    "exe": "Evermind.exe",
-    "script": "fichiers\\Evermind.ps1",
-    "mutex": "Local\\Evermind-Instance",
-    "afficher_signal": "Local\\Evermind-Afficher",
-    "donnees": "%LOCALAPPDATA%\\Evermind",
-    "admin": false,
-    "rappels": true,
-    "cache_depuis": "0.12.6"
-  },
-  {
     "id": "mindcare",
     "nom": "Mindcare",
     "couleur": "#FF8A00",

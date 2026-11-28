@@ -38,6 +38,8 @@ pub enum Fin {
     Remplacement,
     /// Les tâches d'avant sont refaites (`Start-RemiseEnOrdreTaches`)
     RemiseEnOrdre,
+    /// Le dossier de programme d'une appli retirée de la suite (`retrait`), effacé sans question
+    Retrait(String),
     /// La demande d'un autre bloc (`admin-demande`) : `admin-recu` et `admin-fini` avec son id
     Externe { id: String, action: String },
 }
@@ -420,6 +422,7 @@ impl BlocInstallations {
                 let bon = self.admin.tache_ok(ctx) && ok;
                 self.admin.remplacement = Some(if bon { "ok" } else { "echec" });
             }
+            Fin::Retrait(id) => self.retrait_programme_fini(ctx, effets, &id, ok, &message),
             Fin::RemiseEnOrdre => {
                 if ok {
                     ctx.journal("Mini-installateur : tâches refaites (parties administrateur en SYSTEM, plus de très vieille tâche)");

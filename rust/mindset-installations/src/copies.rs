@@ -396,28 +396,7 @@ pub fn nettoyer_desinstallation(ctx: &Contexte, appli: &Appli) -> (bool, String)
     let gardees = Path::new(&donnees).is_dir() && std::fs::read_dir(&donnees).is_ok_and(|mut l| l.next().is_some());
     ctx.journal(&format!("{} désinstallé (données {})", appli.nom, if gardees { "gardées" } else { "supprimées" }));
     if !gardees {
-        let profil = joindre(&suite, &format!(r"WebView2\EBWebView\WV2Profile_{}", appli.nom.to_lowercase()));
-        if Path::new(&profil).is_dir() {
-            match std::fs::remove_dir_all(&profil) {
-                Ok(()) => ctx.journal(&format!("Profil WebView2 de {} retiré", appli.nom)),
-                Err(e) => ctx.journal(&format!("Profil WebView2 de {} pas retiré ({e})", appli.nom)),
-            }
-        }
-        let tauri = joindre(&suite, "WebView2-Tauri");
-        if nom_tauri(&appli.nom) && Path::new(&tauri).is_dir() && est_lien(Path::new(&tauri)) == Some(false) {
-            let dt = joindre(&tauri, &appli.nom);
-            if Path::new(&dt).is_dir() {
-                match supprimer_sans_liens(Path::new(&dt)) {
-                    Ok(()) => ctx.journal(&format!("Dossier WebView2 de {} (WebView2-Tauri) retiré", appli.nom)),
-                    Err(e) => {
-                        ctx.journal(&format!("Dossier WebView2 de {} (WebView2-Tauri) pas retiré ({e})", appli.nom))
-                    }
-                }
-            }
-            if std::fs::read_dir(&tauri).is_ok_and(|mut l| l.next().is_none()) {
-                let _ = std::fs::remove_dir(&tauri);
-            }
-        }
+        retirer_webview(ctx, appli);
     }
     let message = if gardees {
         format!(
@@ -428,6 +407,41 @@ pub fn nettoyer_desinstallation(ctx: &Contexte, appli: &Appli) -> (bool, String)
         format!("{} est désinstallé, avec ses données (réglages, journal, sauvegarde).", appli.nom)
     };
     (gardees, message)
+}
+
+/// Le profil WebView2 commun de l'appli, son dossier WebView2-Tauri (et WebView2-Tauri s'il est vide). `false` : l'un
+/// d'eux n'a pas pu être retiré (un fichier ouvert).
+pub fn retirer_webview(ctx: &Contexte, appli: &Appli) -> bool {
+    let suite = suite_dir(ctx);
+    let mut ok = true;
+    let profil = joindre(&suite, &format!(r"WebView2\EBWebView\WV2Profile_{}", appli.nom.to_lowercase()));
+    if Path::new(&profil).is_dir() {
+        // (sans suivre un lien : un lien posé dans le profil est retiré seul)
+        match supprimer_sans_liens(Path::new(&profil)) {
+            Ok(()) => ctx.journal(&format!("Profil WebView2 de {} retiré", appli.nom)),
+            Err(e) => {
+                ok = false;
+                ctx.journal(&format!("Profil WebView2 de {} pas retiré ({e})", appli.nom))
+            }
+        }
+    }
+    let tauri = joindre(&suite, "WebView2-Tauri");
+    if nom_tauri(&appli.nom) && Path::new(&tauri).is_dir() && est_lien(Path::new(&tauri)) == Some(false) {
+        let dt = joindre(&tauri, &appli.nom);
+        if Path::new(&dt).is_dir() {
+            match supprimer_sans_liens(Path::new(&dt)) {
+                Ok(()) => ctx.journal(&format!("Dossier WebView2 de {} (WebView2-Tauri) retiré", appli.nom)),
+                Err(e) => {
+                    ok = false;
+                    ctx.journal(&format!("Dossier WebView2 de {} (WebView2-Tauri) pas retiré ({e})", appli.nom))
+                }
+            }
+        }
+        if std::fs::read_dir(&tauri).is_ok_and(|mut l| l.next().is_none()) {
+            let _ = std::fs::remove_dir(&tauri);
+        }
+    }
+    ok
 }
 
 /// `Write-DemandeQuitter` (integration.ps1:258-265) : `quitter.demande` (le numéro de Mindset) dans ses dossiers de

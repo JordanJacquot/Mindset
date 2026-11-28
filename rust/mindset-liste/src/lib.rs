@@ -85,7 +85,12 @@ pub fn applis_de(ctx: &Contexte) -> Applis {
 /// Les applis que Mindset montre : une appli privée (Mindset 3.1) seulement si une clé GitHub est gardée sur ce PC
 /// (`mindset_noyau::cle_github`). Sans clé, elle n'existe pas pour ce Mindset : ni carte, ni onglet, ni recherche de
 /// version, ni installation.
+///
+/// Une appli retirée de la suite sur PC (`mindset_noyau::retirees`, Mindset 3.1.1) n'est jamais montrée, même si la
+/// liste la donne encore (une liste en ligne gardée d'avant son retrait) : le bloc « installations » la retire du PC.
 pub fn montrees(ctx: &Contexte, toutes: &[Appli]) -> Vec<Appli> {
+    let gardees: Vec<Appli> = toutes.iter().filter(|a| !mindset_noyau::retirees::est_retiree(&a.id)).cloned().collect();
+    let toutes = &gardees[..];
     if !toutes.iter().any(|a| a.prive) || mindset_noyau::cle_github::presente(&ctx.dossiers) {
         return toutes.to_vec();
     }

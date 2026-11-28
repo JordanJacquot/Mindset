@@ -16,7 +16,7 @@ mod tests {
     fn les_textes_de_la_question_sont_ceux_de_wpf() {
         for t in [
             "Fermer Mindset ?",
-            "Réduit près de l\\'horloge, Mindset et tes applis restent prêts : un clic sur son icône le rouvre. Quitter ferme aussi toutes tes applis (les rappels d\\'Evermind, par exemple, ne sonneront plus jusqu\\'à la réouverture).",
+            "Réduit près de l\\'horloge, Mindset et tes applis restent prêts : un clic sur son icône le rouvre. Quitter ferme aussi toutes tes applis (leurs rappels, par exemple, ne sonneront plus jusqu\\'à la réouverture).",
             "Ne plus me demander (modifiable dans Paramètres)",
             ">Annuler<",
             ">Tout quitter<",

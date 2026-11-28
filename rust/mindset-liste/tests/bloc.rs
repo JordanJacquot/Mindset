@@ -107,20 +107,41 @@ fn au_demarrage_la_liste_livree_et_d_ou_elle_vient() {
     assert!(demarrer(&ctx, &mut bloc).est_vide());
     let ids: Vec<String> = ctx.applis().iter().map(|a| a.id.clone()).collect();
     // (Jobmind, l'appli privée d'apps.json, n'est pas montrée sans clé GitHub)
-    assert_eq!(ids, ["nevermind", "evermind", "mindcare", "paymind"]);
+    assert_eq!(ids, ["nevermind", "mindcare", "paymind"]);
     assert_eq!(
         ctx.lu(partage::LISTE),
         Some(json!({ "source": "apps.json", "numero": 3,
             "privees": [{ "id": "jobmind", "nom": "Jobmind", "depot": "JordanJacquot/Jobmind" }] }))
     );
     // (en essai, %LOCALAPPDATA% est le dossier d'essai : jamais les vraies données d'une appli)
-    let e = ctx.appli("evermind").unwrap();
+    let e = ctx.appli("mindcare").unwrap();
     assert!(Path::new(&e.donnees).starts_with(&faux.racine), "{}", e.donnees);
-    assert_eq!(
-        ctx.lu(partage::OUVERTES),
-        Some(json!({ "nevermind": false, "evermind": false, "mindcare": false, "paymind": false }))
-    );
+    assert_eq!(ctx.lu(partage::OUVERTES), Some(json!({ "nevermind": false, "mindcare": false, "paymind": false })));
     assert_eq!(faux.donnees.lignes(), ["Applis privées : 1 pas montrée(s), aucune clé GitHub sur ce PC"]);
+    nettoyer(&faux);
+}
+
+/// Une appli retirée de la suite sur PC (Evermind) que la liste donne encore (une liste gardée d'avant son retrait) :
+/// jamais montrée (ni carte, ni onglet, ni recherche de version).
+#[test]
+fn appli_retiree_jamais_montree() {
+    let (ctx, faux, _) = mindset("retiree");
+    let f = ctx.dossiers.fichiers.join("apps.json");
+    let mut l: Value =
+        serde_json::from_str(std::fs::read_to_string(&f).unwrap().trim_start_matches('\u{FEFF}')).unwrap();
+    l.as_array_mut().unwrap().insert(
+        1,
+        json!({ "id": "evermind", "nom": "Evermind", "couleur": "#B04BFF", "description": "Agenda",
+                "depot": "JordanJacquot/Evermind", "zip": "Evermind.zip", "dossier_zip": "Evermind",
+                "exe": "Evermind.exe", "script": "fichiers\\Evermind.ps1", "mutex": "Local\\Evermind-Instance",
+                "donnees": "%LOCALAPPDATA%\\Evermind", "admin": false, "rappels": true }),
+    );
+    std::fs::write(&f, serde_json::to_string_pretty(&l).unwrap()).unwrap();
+    let mut bloc = BlocListe::default();
+    demarrer(&ctx, &mut bloc);
+    let ids: Vec<String> = ctx.applis().iter().map(|a| a.id.clone()).collect();
+    assert_eq!(ids, ["nevermind", "mindcare", "paymind"]);
+    assert!(ctx.appli("evermind").is_none());
     nettoyer(&faux);
 }
 
@@ -141,7 +162,7 @@ fn appli_privee_montree_seulement_avec_une_cle() {
     let mut bloc = BlocListe::default();
     demarrer(&ctx, &mut bloc);
     let ids: Vec<String> = ctx.applis().iter().map(|a| a.id.clone()).collect();
-    assert_eq!(ids, ["nevermind", "evermind", "mindcare", "paymind", "jobmind"]);
+    assert_eq!(ids, ["nevermind", "mindcare", "paymind", "jobmind"]);
     let j = ctx.appli("jobmind").unwrap();
     assert!(j.prive && j.genre == "rust" && j.depot == "JordanJacquot/Jobmind" && j.mutex == r"Local\Jobmind-Instance");
     assert!(!ctx.appli("paymind").unwrap().prive);
@@ -200,7 +221,9 @@ fn au_demarrage_la_liste_gardee_si_elle_est_bonne() {
     std::fs::write(ctx.dossiers.donnees.join("apps-en-ligne.json.sig"), octets(&c["gardee_sig"])).unwrap();
     let mut bloc = BlocListe::default();
     demarrer(&ctx, &mut bloc);
-    assert_eq!(ctx.applis().len(), 4);
+    // (4 applis dans la liste gardée, Evermind compris : retiré de la suite sur PC, il n'est pas montré)
+    assert_eq!(ctx.applis().len(), 3);
+    assert!(ctx.appli("evermind").is_none());
     assert!(ctx.appli("nouvelle").is_some_and(|a| a.genre == "rust" && a.nom == "Nouvelle"));
     assert_eq!(ctx.lu(partage::LISTE), Some(json!({ "source": "en-ligne", "numero": 4 })));
     assert_eq!(faux.donnees.lignes(), ["Liste des applis : liste en ligne n° 4 (gardée, vérifiée)"]);
@@ -215,7 +238,7 @@ fn au_demarrage_la_liste_gardee_si_elle_est_bonne() {
     std::fs::write(ctx.dossiers.donnees.join("apps-en-ligne.json.sig"), octets(&c["gardee_sig"])).unwrap();
     let mut bloc = BlocListe::default();
     demarrer(&ctx, &mut bloc);
-    assert_eq!(ctx.applis().len(), 4);
+    assert_eq!(ctx.applis().len(), 3);
     assert_eq!(ctx.lu(partage::LISTE), Some(json!({ "source": "apps.json", "numero": 3 })));
     assert_eq!(
         faux.donnees.lignes(),
@@ -241,20 +264,17 @@ fn releve_des_applis_ouvertes() {
     let (ctx, faux, _) = mindset("ouvertes");
     let mut bloc = BlocListe::default();
     demarrer(&ctx, &mut bloc);
-    faux.systeme.poser_verrou(r"Local\Evermind-Instance", true);
+    faux.systeme.poser_verrou(r"Local\Mindcare-Instance", true);
     let mut e = Effets::default();
     // Mindset caché : toutes les 30 s
     assert_eq!(ctx.au_nom_de("liste", || bloc.tic(&ctx, &mut e)), Some(Duration::from_secs(30)));
-    assert_eq!(ctx.lu(partage::OUVERTES).unwrap()["evermind"], json!(true));
+    assert_eq!(ctx.lu(partage::OUVERTES).unwrap()["mindcare"], json!(true));
     // montré : toutes les 1,5 s ; l'ancien verrou de Nevermind compte aussi
     ctx.definir_vue(Vue { visible: true, reduite: false, page: "accueil".into() });
     faux.systeme.poser_verrou(r"Local\OptiGame-Instance", true);
-    faux.systeme.poser_verrou(r"Local\Evermind-Instance", false);
+    faux.systeme.poser_verrou(r"Local\Mindcare-Instance", false);
     assert_eq!(ctx.au_nom_de("liste", || bloc.tic(&ctx, &mut e)), Some(Duration::from_millis(1500)));
-    assert_eq!(
-        ctx.lu(partage::OUVERTES),
-        Some(json!({ "nevermind": true, "evermind": false, "mindcare": false, "paymind": false }))
-    );
+    assert_eq!(ctx.lu(partage::OUVERTES), Some(json!({ "nevermind": true, "mindcare": false, "paymind": false })));
     // réduite : 30 s
     ctx.definir_vue(Vue { visible: true, reduite: true, page: "accueil".into() });
     assert_eq!(ctx.au_nom_de("liste", || bloc.tic(&ctx, &mut e)), Some(Duration::from_secs(30)));
@@ -294,7 +314,7 @@ fn liste_en_ligne_cherchee_au_plus_toutes_les_six_heures() {
         faux.donnees.lignes(),
         ["Liste des applis en ligne n° 6 gardée (4 applis) : elle sera prise au prochain démarrage de Mindset"]
     );
-    assert_eq!(ctx.applis().len(), 4, "la liste de ce démarrage ne change pas");
+    assert_eq!(ctx.applis().len(), 3, "la liste de ce démarrage ne change pas");
     // pas deux fois en 6 heures
     ctx.avancer(Duration::from_secs(6 * 3600 - 1));
     assert!(tache(signal(&ctx, &mut bloc, signaux::VERIFIER_LISTE)).is_none());
@@ -307,7 +327,7 @@ fn liste_en_ligne_cherchee_au_plus_toutes_les_six_heures() {
     let mut neuf = BlocListe::default();
     demarrer(&ctx, &mut neuf);
     assert_eq!(ctx.lu(partage::LISTE), Some(json!({ "source": "en-ligne", "numero": 6 })));
-    assert_eq!(ctx.applis().len(), 4);
+    assert_eq!(ctx.applis().len(), 3, "Evermind, dans la liste en ligne, n'est pas montré");
     nettoyer(&faux);
 }
 
@@ -389,15 +409,15 @@ fn programmes_lances_depuis_le_dossier_de_donnees() {
     let (ctx, faux, _) = mindset("donnees");
     let mut bloc = BlocListe::default();
     demarrer(&ctx, &mut bloc);
-    let evermind = ctx.appli("evermind").unwrap();
-    let ancien = evermind.donnees.clone();
+    let mindcare = ctx.appli("mindcare").unwrap();
+    let ancien = mindcare.donnees.clone();
     // installée par Mindset, avec son dossier dans les données de la suite
-    let suite = ctx.dossiers.donnees_suite.join("Evermind");
+    let suite = ctx.dossiers.donnees_suite.join("Mindcare");
     std::fs::create_dir_all(&suite).unwrap();
     ctx.au_nom_de("installations", || {
         ctx.publier(
             partage::INSTALLATIONS,
-            json!({ "evermind": { "dossier": "C:\\Prog\\Evermind", "gere": true, "version": "1.0.0" } }),
+            json!({ "mindcare": { "dossier": "C:\\Prog\\Mindcare", "gere": true, "version": "1.0.0" } }),
         )
     });
     let s = suite.to_string_lossy().into_owned();
@@ -406,19 +426,19 @@ fn programmes_lances_depuis_le_dossier_de_donnees() {
     faux.systeme.ajouter_processus(12, &format!(r"{}\Mindset.exe", ctx.dossiers.mindset.to_string_lossy()), 1);
     faux.systeme.ajouter_processus(ctx.pid(), &format!(r"{s}\Mindset.exe"), 1);
     faux.systeme.ajouter_processus(13, r"C:\Ailleurs\Mindset.exe", 1);
-    let pids: Vec<u32> = processus_donnees_appli(&ctx, &evermind).iter().map(|p| p.pid).collect();
+    let pids: Vec<u32> = processus_donnees_appli(&ctx, &mindcare).iter().map(|p| p.pid).collect();
     assert_eq!(pids, [10, 11]);
     // pas installée par Mindset : seulement l'ancien dossier
     ctx.au_nom_de("installations", || {
         ctx.publier(
             partage::INSTALLATIONS,
-            json!({ "evermind": { "dossier": "C:\\Prog\\Evermind", "gere": false, "version": null } }),
+            json!({ "mindcare": { "dossier": "C:\\Prog\\Mindcare", "gere": false, "version": null } }),
         )
     });
-    let pids: Vec<u32> = processus_donnees_appli(&ctx, &evermind).iter().map(|p| p.pid).collect();
+    let pids: Vec<u32> = processus_donnees_appli(&ctx, &mindcare).iter().map(|p| p.pid).collect();
     assert_eq!(pids, [11]);
     // jamais toutes les données de la suite
-    let mut tout = evermind.clone();
+    let mut tout = mindcare.clone();
     tout.donnees = ctx.dossiers.donnees_suite.to_string_lossy().into_owned() + "\\";
     assert!(processus_donnees_appli(&ctx, &tout).is_empty());
     nettoyer(&faux);

@@ -12,7 +12,7 @@
   const HTML =
     '<div class="hf-panneau" role="dialog" aria-modal="true" aria-labelledby="hf-titre">' +
       '<p class="hf-titre" id="hf-titre">Fermer Mindset ?</p>' +
-      '<p class="hf-texte">Réduit près de l\'horloge, Mindset et tes applis restent prêts : un clic sur son icône le rouvre. Quitter ferme aussi toutes tes applis (les rappels d\'Evermind, par exemple, ne sonneront plus jusqu\'à la réouverture).</p>' +
+      '<p class="hf-texte">Réduit près de l\'horloge, Mindset et tes applis restent prêts : un clic sur son icône le rouvre. Quitter ferme aussi toutes tes applis (leurs rappels, par exemple, ne sonneront plus jusqu\'à la réouverture).</p>' +
       '<label class="hf-case"><input type="checkbox" class="hf-souvenir"><span class="hf-boite">' + COCHE + '</span><span class="hf-etiquette">Ne plus me demander (modifiable dans Paramètres)</span></label>' +
       '<div class="hf-boutons">' +
         '<button type="button" class="hf-bouton hf-second" data-choix="annuler">Annuler</button>' +

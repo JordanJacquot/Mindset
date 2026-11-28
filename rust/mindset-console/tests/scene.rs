@@ -147,6 +147,19 @@ const CHANGEMENTS: &[(&str, &str)] = &[
         "/^https:\\/\\/theme\\.mindset\\.local\\/[\\w.%()-]{1,240}$/",
         "/^http:\\/\\/pack\\.localhost\\/[\\w.%()-]{1,240}$/",
     ),
+    // 6. Evermind n'est plus dans la suite sur PC (Mindset 3.1.1) : le son de la suite sert à toutes les applis
+    (
+        "<p>Le micro et le casque d'Evermind, choisis ici pour toute la suite.</p>",
+        "<p>Le micro et le casque de tes applis, choisis ici pour toute la suite.</p>",
+    ),
+    (
+        r"texte('Celui qu\'Evermind écoute (dictée, « OK Evermind »).",
+        "texte('Celui que tes applis écoutent (la dictée, par exemple).",
+    ),
+    (
+        "texte('Là où Evermind te parle et sonne tes rappels.')",
+        "texte('Là où tes applis te parlent et sonnent leurs rappels.')",
+    ),
     // 5. Applis privées (Mindset 3.1) : la section repliée de l'onglet Mises à jour (la clé GitHub), son style, son
     //    champ (ses touches d'écriture gardées, Entrée vaut « Essayer »), et la clé jamais gardée dans la page
     (

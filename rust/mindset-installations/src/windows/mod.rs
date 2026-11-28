@@ -359,6 +359,10 @@ impl Poste for PosteWindows {
     fn localappdata(&self) -> String {
         dossier_connu(&FOLDERID_LocalAppData)
     }
+    fn temp(&self) -> String {
+        // (GetTempPath2W : le %TEMP% de l'utilisateur)
+        std::env::temp_dir().to_string_lossy().trim_end_matches('\\').to_string()
+    }
     fn copier_dossier(&self, de: &Path, vers: &Path) -> Result<(), String> {
         let de = de.to_string_lossy();
         let vers = vers.to_string_lossy();

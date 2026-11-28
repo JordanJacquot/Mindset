@@ -120,10 +120,10 @@
   function son(p) {
     const s = p.son || {};
     return `<div class="pm-h">Micro</div>
-      <div class="pm-t2 pm-mb10">Celui qu'Evermind écoute (dictée, « OK Evermind »). Débranché, c'est celui de Windows qui sert en attendant.</div>
+      <div class="pm-t2 pm-mb10">Celui que tes applis écoutent (la dictée, par exemple). Débranché, c'est celui de Windows qui sert en attendant.</div>
       <div>${appareils('micro', s.micros)}</div>
       <div class="pm-h pm-loin24">Casque ou haut-parleurs</div>
-      <div class="pm-t2 pm-mb10">Là où Evermind te parle et sonne tes rappels.</div>
+      <div class="pm-t2 pm-mb10">Là où tes applis te parlent et sonnent leurs rappels.</div>
       <div>${appareils('casque', s.casques)}</div>
       <div style="margin-top:14px">${bouton('Actualiser la liste', false, { quoi: 'sonActualiser', type: 'bouton' })}</div>`;
   }

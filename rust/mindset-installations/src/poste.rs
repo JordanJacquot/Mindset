@@ -70,6 +70,10 @@ pub trait Poste: Send + Sync {
     fn program_files(&self) -> String;
     /// `$env:LOCALAPPDATA`
     fn localappdata(&self) -> String;
+    /// Le dossier temporaire de l'utilisateur (`$env:TEMP`) ; vide : inconnu (rien n'y est cherché).
+    fn temp(&self) -> String {
+        String::new()
+    }
     /// Copie un dossier entier vers un nouveau dossier (`robocopy /E /COPY:DAT /DCOPY:DAT /R:1 /W:1`) : `Err` si la
     /// copie a échoué (code 8 ou plus).
     fn copier_dossier(&self, de: &Path, vers: &Path) -> Result<(), String>;
@@ -163,7 +167,8 @@ pub struct FauxPoste {
 
 impl FauxPoste {
     /// Un faux PC sous `racine` (ses dossiers : `Bureau`, `BureauCommun`, `Menu`, `MenuCommun`, `Demarrage`,
-    /// `Telechargements`, `Documents`, `Menu\Mindset` pour le menu des applis, `ProgramFiles`, `Windows`, `Local`).
+    /// `Telechargements`, `Documents`, `Menu\Mindset` pour le menu des applis, `ProgramFiles`, `Windows`, `Local`,
+    /// `Temp`).
     pub fn nouveau(racine: &Path) -> FauxPoste {
         for d in ["Bureau", "BureauCommun", "Menu", "MenuCommun", "Demarrage", "Telechargements", "Documents"] {
             let _ = std::fs::create_dir_all(racine.join("pc").join(d));
@@ -339,6 +344,9 @@ impl Poste for FauxPoste {
     }
     fn localappdata(&self) -> String {
         self.d("Local")
+    }
+    fn temp(&self) -> String {
+        self.d("Temp")
     }
     fn copier_dossier(&self, de: &Path, vers: &Path) -> Result<(), String> {
         if std::mem::take(&mut *verrou(&self.copie_refusee)) {

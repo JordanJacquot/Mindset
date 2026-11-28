@@ -830,9 +830,9 @@ const PAGES = {
   son(e) {
     const s = e.son || {}, choisi = (l) => (l || []).find((x) => x.oui)?.nom || 'Celui de Windows';
     const liste = (quoi, l, ic) => (l || []).map((x, i) => `<button type="button" class="plaque f ligne${x.oui ? ' oui' : ''}" role="radio" aria-checked="${!!x.oui}" data-k="${quoi}:${i}" data-a="${quoi}" data-v="${esc(x.cle)}"><span class="ic">${icone(ic)}</span><span class="txt"><b>${esc(x.nom)}</b></span><span class="fin">${x.oui ? '✓ choisi' : 'choisir'}</span></button>`).join('');
-    return [`${grandeIc('son')}<h3>Son de la suite</h3><p>Le micro et le casque d'Evermind, choisis ici pour toute la suite.</p><div class="resume"><div>Micro<b>${esc(choisi(s.micros))}</b></div><div>Casque<b>${esc(choisi(s.casques))}</b></div></div>`,
-      titreBloc('Micro') + texte('Celui qu\'Evermind écoute (dictée, « OK Evermind »). Débranché, c\'est celui de Windows qui sert en attendant.') + liste('micro', s.micros, 'micro')
-      + titreBloc('Casque ou haut-parleurs') + texte('Là où Evermind te parle et sonne tes rappels.') + liste('casque', s.casques, 'casque')
+    return [`${grandeIc('son')}<h3>Son de la suite</h3><p>Le micro et le casque de tes applis, choisis ici pour toute la suite.</p><div class="resume"><div>Micro<b>${esc(choisi(s.micros))}</b></div><div>Casque<b>${esc(choisi(s.casques))}</b></div></div>`,
+      titreBloc('Micro') + texte('Celui que tes applis écoutent (la dictée, par exemple). Débranché, c\'est celui de Windows qui sert en attendant.') + liste('micro', s.micros, 'micro')
+      + titreBloc('Casque ou haut-parleurs') + texte('Là où tes applis te parlent et sonnent leurs rappels.') + liste('casque', s.casques, 'casque')
       + `<div class="boutons">${btn('sonActualiser', 'Actualiser la liste', 'second', 'actu')}</div>`];
   },
   maj(e) {
