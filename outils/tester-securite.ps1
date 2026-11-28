@@ -785,7 +785,7 @@ public static class BloqueurTest {
     $AppDir = $fichiers
     $lues = @(Get-Applis)
     Test-Cas 'les applis d''aujourd''hui (apps.json livré) sont toutes lues, de leur type (powershell sans champ type), champs inchangés' {
-        $ok = $lues.Count -eq @($vraies).Count -and $lues.Count -eq 4 -and -not ($lues | Where-Object Id -eq 'jobmind')
+        $ok = $lues.Count -eq @($vraies).Count -and $lues.Count -eq 3 -and -not ($lues | Where-Object Id -eq 'evermind') -and -not ($lues | Where-Object Id -eq 'jobmind')
         foreach ($v in $vraies) {
             $l = $lues | Where-Object Id -eq $v.id
             $type = if ($v.type) { [string]$v.type } else { 'powershell' }
@@ -796,7 +796,12 @@ public static class BloqueurTest {
     }
     $AppDir = Join-Path $tmp 'faux-apps'
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-    $modele = @($vraies | Where-Object id -eq 'evermind')[0]
+    # (l'entrée d'Evermind de Mindset 3.1.0, gardée ici comme modèle d'une appli PowerShell : Evermind a quitté apps.json
+    # le 28/11, quand elle a été retirée de la suite sur PC)
+    $modele = '{"id":"evermind","nom":"Evermind","couleur":"#B04BFF","description":"Agenda","depot":"JordanJacquot/Evermind",' +
+        '"zip":"Evermind.zip","dossier_zip":"Evermind","exe":"Evermind.exe","script":"fichiers\\Evermind.ps1",' +
+        '"mutex":"Local\\Evermind-Instance","afficher_signal":"Local\\Evermind-Afficher","donnees":"%LOCALAPPDATA%\\Evermind",' +
+        '"admin":false,"rappels":true,"cache_depuis":"0.12.6"}' | ConvertFrom-Json
     # Get-Applis sur un apps.json d'une seule entrée : celle d'Evermind, avec des champs changés ($Champs ; $null retire le champ)
     function Get-AppliVariante($Champs) {
         $c = $modele | ConvertTo-Json -Depth 4 | ConvertFrom-Json

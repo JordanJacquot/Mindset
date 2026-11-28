@@ -327,12 +327,12 @@ try {
         $ListeGardee = $gardee
         $AppVersion = '2.16.0'; $a = Get-AppliDuDossierZip 'Nouvelle'
         $AppVersion = $null; $b = Get-AppliDuDossierZip 'Nouvelle'
-        $a -eq 'nouvelle' -and $b -eq 'nouvelle' -and (Get-AppliDuDossierZip 'Evermind') -eq 'evermind'
+        $a -eq 'nouvelle' -and $b -eq 'nouvelle' -and (Get-AppliDuDossierZip 'Mindcare') -eq 'mindcare'
     } $retraitGardee
     Test-Cas 'Get-AppliDuDossierZip sans liste gardée : ne connaît pas la nouvelle appli, connaît celles de apps.json' {
         Reset-Gardee
         $ListeGardee = $gardee; $AppVersion = '2.16.0'
-        (Get-AppliDuDossierZip 'Nouvelle') -eq '' -and (Get-AppliDuDossierZip 'Evermind') -eq 'evermind'
+        (Get-AppliDuDossierZip 'Nouvelle') -eq '' -and (Get-AppliDuDossierZip 'Mindcare') -eq 'mindcare'
     }
     $zipEvermind = New-ZipTest ([ordered]@{ 'Nouvelle/Nouvelle.exe' = 'x'; 'Nouvelle/Mindset.exe' = 'x'; 'Nouvelle/version.json' = '{ "version": "1.0.0", "appli": "evermind" }' })
     $zipNouvelle = New-ZipTest ([ordered]@{ 'Nouvelle/Nouvelle.exe' = 'x'; 'Nouvelle/Mindset.exe' = 'x'; 'Nouvelle/version.json' = '{ "version": "1.0.0", "appli": "nouvelle" }' })
