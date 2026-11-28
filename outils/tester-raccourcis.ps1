@@ -116,8 +116,16 @@ try {
     $Menu = Join-Path $tmp 'Menu Démarrer\Programmes'
     $MenuApplis = Join-Path $Menu 'Mindset'
     $prog = Join-Path $tmp 'Programmes'
-    # Les applis comme Mindset les lit dans apps.json (applis.ps1)
-    $AppDir = $fichiers
+    # Les applis comme Mindset les lit dans apps.json (applis.ps1), plus l'ancienne entrée d'Evermind (retirée de la
+    # suite le 28/11 : ces essais la gardent comme deuxième appli gérée avec son hôte)
+    $AppDir = Join-Path $tmp 'apps-avec-evermind'
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    $entrees = @([IO.File]::ReadAllText((Join-Path $fichiers 'apps.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_ })
+    $entrees += '{"id":"evermind","nom":"Evermind","couleur":"#B04BFF","description":"Agenda","depot":"JordanJacquot/Evermind",' +
+        '"zip":"Evermind.zip","dossier_zip":"Evermind","exe":"Evermind.exe","script":"fichiers\\Evermind.ps1",' +
+        '"mutex":"Local\\Evermind-Instance","afficher_signal":"Local\\Evermind-Afficher","donnees":"%LOCALAPPDATA%\\Evermind",' +
+        '"admin":false,"rappels":true,"cache_depuis":"0.12.6"}' | ConvertFrom-Json
+    [IO.File]::WriteAllText((Join-Path $AppDir 'apps.json'), (ConvertTo-Json @($entrees) -Depth 6), (New-Object Text.UTF8Encoding $false))
     . (Join-Path $fichiers 'modules\applis.ps1')
     $nevermind = $Applis | Where-Object Id -eq 'nevermind'
     $evermind = $Applis | Where-Object Id -eq 'evermind'

@@ -17,7 +17,7 @@ Write-Log "Essai des mises à jour dans la console : étape $($script:Essai.Etap
 if ($env:MINDSET_TEST_TAILLE -match '^(\d{3,4})x(\d{3,4})$') { $Window.Width = [int]$Matches[1]; $Window.Height = [int]$Matches[2] }
 
 # --- Les fausses applis : installées (gérées) dans le dossier de test, jamais lues sur le PC ---
-$script:EssaiVersions = @{ nevermind = '1.0.121'; evermind = '0.14.2'; mindcare = '0.3.1' }
+$script:EssaiVersions = @{ nevermind = '1.0.121'; paymind = '0.14.2'; mindcare = '0.3.1' }
 $EssaiNotes = "- Les rappels sonnent aussi quand le PC sort de veille`n- La dictée comprend mieux les heures (« à 7 h 30 »)`n- Un nouveau thème de couleurs pour l'agenda`n- Corrections : l'agenda s'ouvre plus vite"
 function Get-Installation($Appli) {
     $v = $script:EssaiVersions[$Appli.Id]
@@ -40,9 +40,9 @@ function Set-PublicationEssai([string]$Id, [string]$Version) { $script:Publicati
 $script:EssaiCibles = @{ telechargement = 0.65; installation = 1.0; majclic = 0.4; suite = 0.3 }
 function Start-InstallAppli($Appli, [string]$AncienDossier) {
     if ($script:Occupe[$Appli.Id]) { return }
-    $cible = if ($script:Essai.Etape -eq 'suite' -and $Appli.Id -eq 'evermind') { 1.0 } else { [double]$script:EssaiCibles[$script:Essai.Etape] }
+    $cible = if ($script:Essai.Etape -eq 'suite' -and $Appli.Id -eq 'paymind') { 1.0 } else { [double]$script:EssaiCibles[$script:Essai.Etape] }
     if (-not $cible) { $cible = 1.0 }
-    $finir = $script:Essai.Etape -eq 'suite' -and $Appli.Id -eq 'evermind'
+    $finir = $script:Essai.Etape -eq 'suite' -and $Appli.Id -eq 'paymind'
     Write-Log "Essai : faux téléchargement de $($Appli.Nom) (jusqu'à $([int]($cible * 100)) %)"
     $script:Occupe[$Appli.Id] = 'Téléchargement...'
     $script:Progres[$Appli.Id] = [hashtable]::Synchronized(@{ Recu = 0; Total = 1000 })
@@ -88,19 +88,19 @@ $histoAncien = @(@('nevermind', 'Nevermind', '1.0.121', 1500, $true), @('mindset
 $MindsetAdmin = $false
 Set-Setting 'MajAuto' $true; Set-Setting 'VerifVersions' $true
 switch ($script:Essai.Etape) {
-    { $_ -in 'telechargement', 'installation', 'attente' } { Set-PublicationEssai 'evermind' '0.15.0' }
+    { $_ -in 'telechargement', 'installation', 'attente' } { Set-PublicationEssai 'paymind' '0.15.0' }
     { $_ -in 'termine', 'notes', 'parametres' } {
-        $script:EssaiVersions.evermind = '0.15.0'; $script:Publications.evermind = @{ Version = '0.15.0'; Notes = $EssaiNotes }
+        $script:EssaiVersions.paymind = '0.15.0'; $script:Publications.paymind = @{ Version = '0.15.0'; Notes = $EssaiNotes }
         # (il y a 47 minutes, mais toujours aujourd'hui : entre minuit et 0 h 47, ce serait hier, et la carte dirait
         # « hier à 23 h 54 », ce qui est juste mais n'est pas ce que cette étape vérifie)
         $minutes = [math]::Min(47, [math]::Floor(((Get-Date) - (Get-Date).Date).TotalMinutes))
-        Write-HistoriqueEssai (@(, @('evermind', 'Evermind', '0.15.0', $minutes, $true)) + $histoAncien)
+        Write-HistoriqueEssai (@(, @('paymind', 'Paymind', '0.15.0', $minutes, $true)) + $histoAncien)
     }
-    { $_ -in 'prete', 'clic', 'majclic' } { Set-Setting 'MajAuto' $false; Set-PublicationEssai 'evermind' '0.15.0' }
+    { $_ -in 'prete', 'clic', 'majclic' } { Set-Setting 'MajAuto' $false; Set-PublicationEssai 'paymind' '0.15.0' }
     'coupee' { Set-Setting 'VerifVersions' $false }
     'mindset' { $script:MajMindsetEnCours = $true; $script:ProgresMindset = [hashtable]::Synchronized(@{ Version = '2.7.0'; Recu = 420; Total = 1000 }) }
     'mindsetprete' { $script:MajMindset = @{ Version = '2.7.0'; Notes = $EssaiNotes } }
-    'suite' { Set-PublicationEssai 'evermind' '0.15.0'; Set-PublicationEssai 'mindcare' '0.4.0'; Write-HistoriqueEssai $histoAncien }
+    'suite' { Set-PublicationEssai 'paymind' '0.15.0'; Set-PublicationEssai 'mindcare' '0.4.0'; Write-HistoriqueEssai $histoAncien }
 }
 Update-ReglagesMaj
 

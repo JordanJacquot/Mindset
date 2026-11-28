@@ -931,11 +931,11 @@ static class Essai {
     # Chaque étape : un Mindset de test avec la console 3D, de fausses applis et de fausses mises à jour ; ce que la carte
     # affiche est relu dans la page juste avant la capture (« Essai : carte = ... » au journal)
     $etapes = [ordered]@{
-        telechargement = @('Téléchargement d''Evermind 0\.15\.0 65 %', 'majCharge')
-        attente        = @('Evermind 0\.15\.0 : après ta partie \(essai\) Mettre à jour', '')
-        prete          = @('Nouvelle version d''Evermind prête Mettre à jour', '')
+        telechargement = @('Téléchargement d(e |'')Paymind 0\.15\.0 65 %', 'majCharge')
+        attente        = @('Paymind 0\.15\.0 : après ta partie \(essai\) Mettre à jour', '')
+        prete          = @('Nouvelle version d(e |'')Paymind prête Mettre à jour', '')
         clic           = @('dans un instant', '')
-        termine        = @('Evermind 0\.15\.0 mis à jour tout seul à \d\d h \d\d Nouveautés', '')
+        termine        = @('Paymind 0\.15\.0 mis à jour tout seul à \d\d h \d\d Nouveautés', '')
         recherche      = @('Recherche des mises à jour', 'majCherche')
     }
     $sansConsole = [bool]$SansFenetre
@@ -969,7 +969,7 @@ static class Essai {
             if ($err.Trim()) { Write-Host "         erreurs : $($err.Trim())" -ForegroundColor Yellow }
         }
         if ($e -eq 'clic') { Test-Cas '... le clic sur la pastille dans la page a coché le réglage' { $journal -match 'Mises à jour automatiques : oui \(pastille de la console\)' -and $journal -match 'Essai : pastille = true' } }
-        if ($e -eq 'telechargement') { Test-Cas '... la mise à jour vient du vrai Invoke-MajAuto, et rien n''est installé pour de vrai' { $journal -match 'Mise à jour automatique : Evermind 0\.15\.0' -and $journal -notmatch 'Essai : .* refusé' } }
+        if ($e -eq 'telechargement') { Test-Cas '... la mise à jour vient du vrai Invoke-MajAuto, et rien n''est installé pour de vrai' { $journal -match 'Mise à jour automatique : Paymind 0\.15\.0' -and $journal -notmatch 'Essai : .* refusé' } }
     }
 }
 catch {
