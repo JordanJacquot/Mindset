@@ -11,6 +11,9 @@
 //! Un seul défaut de la version PowerShell est corrigé (DIVERGENCES.md) : `[IO.File]::Replace($tmp, $x[0], $null)`
 //! (une liste gardée n'est jamais remplacée). L'export joue alors la version corrigée de cet appel, et note la réponse
 //! d'aujourd'hui dans `divergence_ps` : ce test vérifie que c'est bien ce seul défaut.
+//!
+//! Après Mindset 3.1.1, une liste gardée dépassée par la liste livrée est effacée au démarrage (DIVERGENCES.md, 6) :
+//! la réponse attendue de PowerShell est changée pour ce seul point ([`gardee_perimee_retiree`]).
 
 use std::path::{Path, PathBuf};
 
@@ -417,7 +420,35 @@ fn obtenu_recevoir(cas: &Value, cle: &str, nom: &str) -> Value {
 
 fn attendu_dossier(cas: &Value) -> Value {
     let a = &cas["attendu"];
-    json!({ "ok": a["ok"], "erreur": a["erreur"], "resultat": a["resultat"], "journal": a["journal"], "disque": a["disque"] })
+    let v = json!({ "ok": a["ok"], "erreur": a["erreur"], "resultat": a["resultat"], "journal": a["journal"], "disque": a["disque"] });
+    gardee_perimee_retiree(cas["op"].as_str().unwrap(), v)
+}
+
+/// La seconde différence voulue (DIVERGENCES.md, 6 : après Mindset 3.1.1) : au démarrage (`entrees`, `applis`), une liste gardée
+/// refusée parce qu'elle n'est pas plus récente que la liste livrée est effacée avec sa signature, et c'est noté juste
+/// après le refus. La réponse de PowerShell est changée en conséquence ; tout le reste doit rester identique.
+fn gardee_perimee_retiree(op: &str, mut v: Value) -> Value {
+    if op != "entrees" && op != "applis" {
+        return v;
+    }
+    let Some(j) = v["journal"].as_array_mut() else { return v };
+    let debut = "Liste des applis gardée refusée (liste n° ";
+    let Some(i) = j.iter().position(|l| l.as_str().is_some_and(|t| t.starts_with(debut))) else { return v };
+    let texte = j[i].as_str().unwrap().to_string();
+    let reste = &texte[debut.len()..];
+    let Some((numero, apres)) = reste.split_once(" trop ancienne (il faut un numéro plus grand que ") else {
+        return v;
+    };
+    let livree = apres.split(')').next().unwrap();
+    j.insert(
+        i + 1,
+        json!(format!(
+            "Liste des applis gardée n° {numero} retirée : celle livrée avec Mindset (n° {livree}) est plus récente"
+        )),
+    );
+    v["disque"]["gardee"] = Value::Null;
+    v["disque"]["sig"] = Value::Null;
+    v
 }
 
 fn rejouer_dossiers(fichier: &str) -> (usize, Vec<String>) {

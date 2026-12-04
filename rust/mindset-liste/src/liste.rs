@@ -389,6 +389,38 @@ pub fn lire_gardee(
     lire_en_ligne(&json, &signature, fichiers, version_mindset, livree, journal).map(Some)
 }
 
+/// Une liste gardée refusée parce que son numéro n'est pas plus grand que celui de la liste livrée avec Mindset (bien
+/// signée et faite pour ce Mindset, mais dépassée) : elle ne servira plus jamais, elle est effacée avec sa signature,
+/// pour ne pas être refusée de nouveau à chaque démarrage (après Mindset 3.1.1, voir `DIVERGENCES.md`). Une liste refusée
+/// pour une autre raison (signature, forme, Mindset trop ancien) est laissée telle quelle.
+fn retirer_si_perimee(gardee: &Path, fichiers: &Path, version_mindset: &str, journal: Journal) {
+    let livree = numero_livre(fichiers);
+    if livree < 0 || taille(gardee) > TAILLE_MAX {
+        return;
+    }
+    let sig = chemin_signature(gardee);
+    if taille(&sig) > TAILLE_MAX_SIGNATURE {
+        return;
+    }
+    let (Ok(json), Ok(signature)) = (std::fs::read(gardee), std::fs::read(&sig)) else { return };
+    // (relue sans condition de numéro, et sans rien noter : seul son numéro compte ici)
+    let mut muet = |_: &str| {};
+    let Ok(l) = lire_en_ligne(&json, &signature, fichiers, version_mindset, i64::MIN, &mut muet) else { return };
+    if l.numero > livree {
+        return;
+    }
+    let _ = std::fs::remove_file(gardee);
+    let _ = std::fs::remove_file(&sig);
+    if gardee.exists() {
+        journal("Liste des applis gardée : impossible de la retirer");
+    } else {
+        journal(&format!(
+            "Liste des applis gardée n° {} retirée : celle livrée avec Mindset (n° {livree}) est plus récente",
+            l.numero
+        ));
+    }
+}
+
 /// D'où vient la liste des applis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -417,7 +449,12 @@ pub fn entrees(
         match lire_gardee(gardee, fichiers, version_mindset, journal) {
             Ok(Some(l)) => return Ok(Entrees { source: Source::EnLigne, numero: l.numero, entrees: l.entrees }),
             Ok(None) => {}
-            Err(e) => journal(&format!("Liste des applis gardée refusée ({e}) : celle livrée avec Mindset est prise")),
+            Err(e) => {
+                journal(&format!("Liste des applis gardée refusée ({e}) : celle livrée avec Mindset est prise"));
+                if let Some(g) = gardee {
+                    retirer_si_perimee(g, fichiers, version_mindset, journal);
+                }
+            }
         }
     }
     let chemin = fichiers.join("apps.json");

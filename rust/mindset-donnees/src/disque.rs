@@ -336,13 +336,35 @@ fn mettre_de_cote(fichier: &Path, h: &moment::HeureLocale) -> std::io::Result<Pa
     Err(std::io::Error::other("aucun nom libre"))
 }
 
+/// La taille au-delà de laquelle le journal est mis de côté : 1 Mo.
+pub const TAILLE_MAX_JOURNAL: u64 = 1024 * 1024;
+
+/// Le journal mis de côté quand il devient trop gros : `journal.ancien.txt` à côté de `journal` (un seul gardé).
+pub fn chemin_journal_ancien(journal: &Path) -> PathBuf {
+    journal.with_file_name("journal.ancien.txt")
+}
+
+/// Si `journal` dépasse [`TAILLE_MAX_JOURNAL`] : il devient `journal.ancien.txt` (l'ancien est remplacé), et le
+/// journal repart de zéro. Un renommage impossible est ignoré (le journal continue de grandir, rien n'est perdu).
+fn limiter_journal(journal: &Path) {
+    if std::fs::metadata(journal).is_ok_and(|m| m.len() > TAILLE_MAX_JOURNAL) {
+        let ancien = chemin_journal_ancien(journal);
+        let _ = std::fs::remove_file(&ancien);
+        let _ = std::fs::rename(journal, &ancien);
+    }
+}
+
 impl Donnees for DisqueMindset {
     /// `Write-Log` : « <date au format s> <texte> », UTF-8 sans BOM ; une écriture impossible est ignorée.
+    /// Au-delà de [`TAILLE_MAX_JOURNAL`], le journal est mis de côté (`journal.ancien.txt`, un seul gardé) et repart
+    /// de zéro.
     fn journal(&self, texte: &str) {
         use std::io::Write;
         let _v = verrou(&self.journal);
+        let chemin = self.dossiers.journal();
+        limiter_journal(&chemin);
         let ligne = format!("{} {texte}\r\n", moment::iso(&self.heure()));
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dossiers.journal()) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&chemin) {
             let _ = f.write_all(ligne.as_bytes());
         }
     }

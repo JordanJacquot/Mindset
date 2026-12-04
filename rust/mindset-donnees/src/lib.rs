@@ -153,4 +153,32 @@ mod tests {
         assert!(o.donnees.lire_json(&dehors).is_err());
         let _ = std::fs::remove_dir_all(&racine);
     }
+
+    #[test]
+    fn journal_trop_gros_mis_de_cote() {
+        let racine = mindset_noyau::dossier_essai("donnees-journal-gros");
+        let _ = std::fs::remove_dir_all(&racine);
+        let o = ouvrir(&Environnement { essai: Some(racine.clone()), ..Default::default() });
+        let journal = o.dossiers.journal();
+        let ancien = disque::chemin_journal_ancien(&journal);
+        // (sous la limite : rien ne bouge)
+        o.donnees.journal("petit");
+        assert!(!ancien.exists());
+        // (au-delà de 1 Mo : mis de côté, un nouveau journal repart avec la ligne)
+        let gros = "x".repeat(disque::TAILLE_MAX_JOURNAL as usize + 1);
+        std::fs::write(&journal, &gros).unwrap();
+        o.donnees.journal("apres");
+        assert_eq!(std::fs::read_to_string(&ancien).unwrap(), gros);
+        let j = std::fs::read_to_string(&journal).unwrap();
+        assert!(j.ends_with(" apres\r\n") && j.lines().count() == 1);
+        // (une seconde fois : l'ancien est remplacé, un seul gardé)
+        std::fs::write(&journal, format!("y{gros}")).unwrap();
+        o.donnees.journal("encore");
+        assert!(std::fs::read_to_string(&ancien).unwrap().starts_with("yx"));
+        assert!(std::fs::read_to_string(&journal).unwrap().ends_with(" encore\r\n"));
+        let restes = std::fs::read_dir(&o.dossiers.donnees).unwrap().flatten();
+        let journaux = restes.filter(|e| e.file_name().to_string_lossy().starts_with("journal")).count();
+        assert_eq!(journaux, 2);
+        let _ = std::fs::remove_dir_all(&racine);
+    }
 }

@@ -244,6 +244,85 @@ fn au_demarrage_la_liste_gardee_si_elle_est_bonne() {
         faux.donnees.lignes(),
         ["Liste des applis gardée refusée (signature invalide) : celle livrée avec Mindset est prise"]
     );
+    // (refusée pour une autre raison que son âge : laissée telle quelle)
+    assert!(ctx.dossiers.donnees.join("apps-en-ligne.json").exists());
+    assert!(ctx.dossiers.donnees.join("apps-en-ligne.json.sig").exists());
+    nettoyer(&faux);
+}
+
+/// Une liste gardée dépassée par celle livrée avec un nouveau Mindset : refusée une fois, puis effacée avec sa
+/// signature (elle n'est plus refusée à chaque démarrage).
+#[test]
+fn liste_gardee_depassee_retiree_une_fois() {
+    let (_, c) = cas("applis : liste gardée bonne");
+    for livree in ["4", "7"] {
+        let (ctx, faux, _) = mindset(&format!("depassee-{livree}"));
+        std::fs::write(ctx.dossiers.fichiers.join("apps-liste.txt"), format!("{livree}\r\n")).unwrap();
+        std::fs::create_dir_all(&ctx.dossiers.donnees).unwrap();
+        let gardee = ctx.dossiers.donnees.join("apps-en-ligne.json");
+        let sig = ctx.dossiers.donnees.join("apps-en-ligne.json.sig");
+        std::fs::write(&gardee, octets(&c["gardee"])).unwrap();
+        std::fs::write(&sig, octets(&c["gardee_sig"])).unwrap();
+        let mut bloc = BlocListe::default();
+        demarrer(&ctx, &mut bloc);
+        assert_eq!(
+            ctx.lu(partage::LISTE),
+            Some(json!({ "source": "apps.json", "numero": livree.parse::<i64>().unwrap() }))
+        );
+        assert_eq!(
+            faux.donnees.lignes(),
+            [
+                format!(
+                    "Liste des applis gardée refusée (liste n° 4 trop ancienne (il faut un numéro plus grand que \
+                     {livree})) : celle livrée avec Mindset est prise"
+                ),
+                format!(
+                    "Liste des applis gardée n° 4 retirée : celle livrée avec Mindset (n° {livree}) est plus récente"
+                ),
+            ]
+        );
+        assert!(!gardee.exists() && !sig.exists());
+        // au démarrage suivant : plus rien à dire
+        let mut neuf = BlocListe::default();
+        demarrer(&ctx, &mut neuf);
+        assert_eq!(faux.donnees.lignes().len(), 2, "{:?}", faux.donnees.lignes());
+        nettoyer(&faux);
+    }
+}
+
+/// La liste en ligne pas téléchargée (ou refusée) pendant des jours : la même erreur notée une fois par jour, pas à
+/// chaque réessai ; une erreur différente est notée tout de suite.
+#[test]
+fn meme_erreur_notee_une_fois_par_jour() {
+    let (ctx, faux, _) = mindset("une-fois-par-jour");
+    let mut bloc = BlocListe::default();
+    demarrer(&ctx, &mut bloc);
+    faux.reseau.repondre(URL_LISTE_EN_LIGNE, Ok(ReponseHttp::code(404)));
+    let essayer = |bloc: &mut BlocListe| {
+        let t = tache(signal(&ctx, bloc, signaux::VERIFIER_LISTE)).expect("un réessai");
+        finir(&ctx, bloc, t);
+        ctx.avancer(Duration::from_secs(3600));
+    };
+    // 24 réessais en une journée : une seule ligne
+    for _ in 0..24 {
+        essayer(&mut bloc);
+    }
+    let l = faux.donnees.lignes();
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].starts_with("Liste des applis en ligne : pas téléchargée (le serveur a répondu 404"), "{l:?}");
+    // un jour après : notée de nouveau
+    essayer(&mut bloc);
+    assert_eq!(faux.donnees.lignes().len(), 2);
+    // une autre erreur : notée tout de suite
+    faux.reseau.repondre(URL_LISTE_EN_LIGNE, Ok(ReponseHttp::code(500)));
+    essayer(&mut bloc);
+    let l = faux.donnees.lignes();
+    assert_eq!(l.len(), 3, "{l:?}");
+    assert!(l[2].contains("répondu 500"), "{l:?}");
+    // puis la première de nouveau : elle diffère de la précédente, notée
+    faux.reseau.repondre(URL_LISTE_EN_LIGNE, Ok(ReponseHttp::code(404)));
+    essayer(&mut bloc);
+    assert_eq!(faux.donnees.lignes().len(), 4);
     nettoyer(&faux);
 }
 

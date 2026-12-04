@@ -11,7 +11,8 @@
 //! - Sur le signal `verifier-liste` (envoyé par le bloc « publications » avec la recherche des nouvelles versions,
 //!   donc jamais si elle est coupée) : la liste en ligne, au plus toutes les 6 heures, téléchargée en fond sans l'API
 //!   de GitHub (256 Ko et 15 s au plus pour la liste, 64 Ko pour sa signature), puis vérifiée et gardée
-//!   ([`liste::ajouter_en_ligne`]). Pas téléchargée : réessai dans une heure.
+//!   ([`liste::ajouter_en_ligne`]). Pas téléchargée : réessai dans une heure. Une erreur identique à la précédente
+//!   n'est notée au journal qu'une fois par jour.
 //!
 //! La version PowerShell est la référence ; chaque règle est rejouée sur ses réponses (`tests/juges`, exportés par
 //! `outils\exporter-juges-liste.ps1`). Les différences voulues sont dans `DIVERGENCES.md`.
@@ -55,7 +56,13 @@ pub struct BlocListe {
     /// Le temps écoulé (depuis le lancement) à partir duquel une nouvelle recherche est permise
     /// (`$script:DerniereListe` + 6 h)
     prochaine_recherche: Duration,
+    /// La dernière erreur notée au journal (téléchargement ou refus), et quand (temps écoulé) : la même erreur n'est
+    /// notée de nouveau qu'après [`ERREUR_NOTEE_ENTRE_DEUX`]
+    derniere_erreur: Option<(String, Duration)>,
 }
+
+/// Une erreur identique à la précédente n'est notée au journal qu'une fois par jour.
+const ERREUR_NOTEE_ENTRE_DEUX: Duration = Duration::from_secs(24 * 3600);
 
 /// La liste en ligne gardée : `<données de Mindset>\apps-en-ligne.json` (`$ListeGardee`).
 pub fn chemin_liste_gardee(ctx: &Contexte) -> PathBuf {
@@ -162,6 +169,19 @@ pub fn resultat_telechargement(json: &[u8], signature: &[u8]) -> Value {
 }
 
 impl BlocListe {
+    /// Note une erreur au journal, sauf si c'est la même que la précédente, notée il y a moins d'un jour.
+    fn noter_erreur(&mut self, ctx: &Contexte, texte: String) {
+        let maintenant = ctx.ecoule();
+        if let Some((t, quand)) = &self.derniere_erreur
+            && *t == texte
+            && maintenant < *quand + ERREUR_NOTEE_ENTRE_DEUX
+        {
+            return;
+        }
+        ctx.journal(&texte);
+        self.derniere_erreur = Some((texte, maintenant));
+    }
+
     /// Le relevé des applis ouvertes (`ouvertes`).
     fn relever(&self, ctx: &Contexte) {
         let mut ouvertes = Map::new();
@@ -196,7 +216,7 @@ impl BlocListe {
         if let Some(e) = erreur {
             // (réessai dans une heure)
             self.prochaine_recherche = ctx.ecoule() + REESSAI;
-            ctx.journal(&format!("Liste des applis en ligne : pas téléchargée ({e})"));
+            self.noter_erreur(ctx, format!("Liste des applis en ligne : pas téléchargée ({e})"));
             return;
         }
         let r = resultat.unwrap_or_default();
@@ -212,13 +232,18 @@ impl BlocListe {
             &mut journal,
         );
         match l {
-            Ok(Some(l)) => ctx.journal(&format!(
-                "Liste des applis en ligne n° {} gardée ({} applis) : elle sera prise au prochain démarrage de Mindset",
-                l.numero,
-                l.entrees.len()
-            )),
-            Ok(None) => {}
-            Err(e) => ctx.journal(&format!("Liste des applis en ligne refusée : {e} (on garde celle qu'on avait)")),
+            Ok(Some(l)) => {
+                self.derniere_erreur = None;
+                ctx.journal(&format!(
+                    "Liste des applis en ligne n° {} gardée ({} applis) : elle sera prise au prochain démarrage de Mindset",
+                    l.numero,
+                    l.entrees.len()
+                ))
+            }
+            Ok(None) => self.derniere_erreur = None,
+            Err(e) => {
+                self.noter_erreur(ctx, format!("Liste des applis en ligne refusée : {e} (on garde celle qu'on avait)"))
+            }
         }
     }
 }

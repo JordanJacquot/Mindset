@@ -68,3 +68,15 @@ Une entrée `"type": "rust-prive"` avec `"prive": true` est une appli Rust priv�
 PowerShell (et Mindset 3.0.x) l'ignore (« type inconnu »), et c'est voulu : c'est ce qui la cache aux Mindset d'avant
 3.1 (`docs/contrat-appli.md`, « Les applis privées »). Une seule des deux marques : ignorée, ici aussi. Elle n'est
 donnée au contexte que si une clé GitHub est gardée sur le PC (`montrees`), et `liste.privees` les nomme toutes.
+
+## 6. Après Mindset 3.1.1 : une liste gardée dépassée est effacée, une erreur identique notée une fois par jour
+
+- Au démarrage, une liste gardée refusée parce que son numéro n'est pas plus grand que celui de la liste livrée avec
+  Mindset (bien signée, mais dépassée par une nouvelle version de Mindset) est effacée avec sa signature, et c'est noté
+  juste après le refus : « Liste des applis gardée n° N retirée : celle livrée avec Mindset (n° L) est plus récente ».
+  Avant, elle restait et était refusée de nouveau à chaque démarrage (la même ligne au journal chaque jour). Une
+  liste refusée pour une autre raison (signature, forme, Mindset trop ancien) n'est pas touchée. Les juges
+  (`entrees`, `applis`) sont changés pour ce seul point par `gardee_perimee_retiree` dans `tests/juges.rs`.
+- La liste en ligne pas téléchargée ou refusée : une erreur identique à la précédente n'est notée qu'une fois par
+  jour (comptée sur le temps écoulé depuis le lancement), au lieu d'une fois par heure (ou toutes les 6 heures).
+  Une liste bien reçue remet ce compte à zéro.
