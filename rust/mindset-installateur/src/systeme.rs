@@ -170,6 +170,9 @@ pub trait Systeme {
     fn droits_tache(&mut self, nom: &str, sddl: &str) -> Result<(), String>;
     /// Retire une tâche (sans erreur si elle n'existe pas)
     fn retirer_tache(&mut self, dossier: &str, nom: &str);
+    /// Arrête ce que la tâche a lancé et qui tourne encore (comme `Stop-ScheduledTask` ; rien si elle n'existe pas
+    /// ou ne tourne pas). La tâche elle-même reste inscrite.
+    fn arreter_tache(&mut self, dossier: &str, nom: &str);
     /// Retire le dossier de tâches `\Mindset` (vide)
     fn retirer_dossier_taches(&mut self, nom: &str);
     /// Remplace les actions d'une tâche (toutes gardées, dans l'ordre)
@@ -197,6 +200,11 @@ pub trait Systeme {
     fn fenetre(&mut self, texte: &str, titre: &str);
     /// Ce fichier sera effacé au prochain démarrage de Windows (un programme en cours ne peut pas l'être avant)
     fn effacer_au_redemarrage(&mut self, chemin: &str);
+    /// Au prochain démarrage de Windows, avant tout programme, le dossier `de` prendra le nom `vers` si `vers`
+    /// n'existe pas à ce moment-là (rien ne se passe si `de` n'existe plus ou si `vers` existe). `false` : refusé.
+    fn renommer_au_redemarrage(&self, _de: &std::path::Path, _vers: &std::path::Path) -> bool {
+        false
+    }
 
     // --- Journal --------------------------------------------------------------------------------------------
     /// Note un incident qui n'arrête pas l'action (le vrai Windows : dans HKLM, `SOFTWARE\Mindset\Installation`,

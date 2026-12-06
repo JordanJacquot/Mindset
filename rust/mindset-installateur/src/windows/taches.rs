@@ -237,6 +237,18 @@ pub fn retirer(chemin: &str, nom: &str) {
     }
 }
 
+/// Arrête ce qu'une tâche a lancé et qui tourne encore (rien si elle n'existe pas ou ne tourne pas)
+pub fn arreter(chemin: &str, nom: &str) {
+    if let Ok(f) = dossier(chemin) {
+        // SAFETY : appels COM ordinaires
+        unsafe {
+            if let Ok(t) = f.GetTask(&BSTR::from(nom)) {
+                let _ = t.Stop(0);
+            }
+        }
+    }
+}
+
 /// Retire un dossier de tâches de la racine (vide)
 pub fn retirer_dossier(nom: &str) {
     if let Ok(f) = dossier("\\") {

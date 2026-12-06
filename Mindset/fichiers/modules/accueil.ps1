@@ -556,7 +556,7 @@ $Window.Add_StateChanged({ Update-RythmeMinuteries })
 Update-RythmeMinuteries   # (lancé avec Windows, Mindset démarre caché)
 function Watch-ThemeSuite {
     # Thème de la suite changé ailleurs : Mindset le prend aussi (sauf pendant une opération). Comparé au thème choisi
-    # (« pack:dofus »), pas à ses couleurs (« pack-dofus ») ; et jamais deux relances pour le même thème en une minute,
+    # (« pack:exemple »), pas à ses couleurs (« pack-exemple ») ; et jamais deux relances pour le même thème en une minute,
     # pour qu'un thème qui ne se charge pas ne fasse pas tourner Mindset en boucle.
     $t = (Read-Suite).theme
     if ($t -and $t -ne $ThemeSetting -and -not $script:Occupe.Count -and -not $EnTest) {

@@ -68,6 +68,7 @@ fn main() -> ExitCode {
             version_minimale: facultatif("version_minimale"),
             appli: facultatif("appli"),
             version_mindset: facultatif("version_mindset"),
+            renommer_au_redemarrage: None,
         };
         let r = match installer(&d) {
             Ok(p) => {

@@ -56,6 +56,21 @@ fn octets(reseau: &dyn Reseau, url: &str, progres: Option<&Progres>) -> Result<V
     Ok(r.corps)
 }
 
+/// Écrit à côté (`.tmp`) puis renomme : jamais un fichier à moitié écrit sous son vrai nom, et le fichier à côté est
+/// effacé si l'écriture échoue (disque plein : sinon jusqu'à 200 Mo inutiles restaient). `ecrire` : l'écriture
+/// (les tests imposent un disque plein).
+fn ecrire_entier(f: &Path, o: &[u8], ecrire: impl Fn(&Path, &[u8]) -> std::io::Result<()>) -> Result<(), String> {
+    let tmp = PathBuf::from(format!("{}.tmp", f.display()));
+    if let Err(e) = ecrire(&tmp, o) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    std::fs::rename(&tmp, f).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
 /// Ce que fait le travail de fond de `Start-VerifMajMindset` : rend `{ AJour }` ou `{ Version, Zip, Sig, Notes }`.
 pub fn telecharger(
     publication: &Value,
@@ -85,8 +100,12 @@ pub fn telecharger(
     }
     let fz = dossier.join("mindset.zip.nouveau");
     let fs = dossier.join("mindset.zip.nouveau.sig");
-    std::fs::write(&fz, &zip).map_err(|e| e.to_string())?;
-    std::fs::write(&fs, &sig).map_err(|e| e.to_string())?;
+    ecrire_entier(&fz, &zip, |t, o| std::fs::write(t, o))?;
+    if let Err(e) = ecrire_entier(&fs, &sig, |t, o| std::fs::write(t, o)) {
+        // (un zip sans sa signature ne servira jamais : il ne reste pas sur le disque)
+        let _ = std::fs::remove_file(&fz);
+        return Err(e);
+    }
     Ok(json!({ "Version": version, "Zip": fz.to_string_lossy(), "Sig": fs.to_string_lossy(),
         "Notes": texte_ps(&champ_ps(publication, "notes")) }))
 }
@@ -446,5 +465,29 @@ impl LuiMeme {
         self.bandeau.bouton_maj = false;
         self.bandeau.bouton_fermer = "OK";
         self.bandeau.visible = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Audit du 06/12 : disque plein pendant l'écriture du zip de Mindset, le fichier à moitié écrit est effacé, et
+    /// rien n'est jamais écrit à moitié sous le vrai nom
+    #[test]
+    fn ecriture_coupee_ne_laisse_rien() {
+        let d = std::env::temp_dir().join(format!("mindset-lui-meme-ecriture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("mindset.zip.nouveau");
+        let disque_plein = |t: &Path, o: &[u8]| -> std::io::Result<()> {
+            std::fs::write(t, &o[..o.len() / 2])?;
+            Err(std::io::Error::other("disque plein"))
+        };
+        assert!(ecrire_entier(&f, b"contenu du zip", disque_plein).is_err());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "aucun reste");
+        ecrire_entier(&f, b"contenu du zip", |t, o| std::fs::write(t, o)).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"contenu du zip");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -57,9 +57,10 @@ Règles :
 | `ancienne-tache.json` | `tester-installer.ps1` et `cargo test` | 5 | L'ancienne tâche (Mindset 2.9.0 et avant) ne sert qu'à se remplacer |
 | `prise-en-charge.json` | `tester-installer.ps1` et `cargo test` | 9 | Les tâches qui lançaient une ancienne copie de l'appli |
 | `programmes.json` | `tester-installer.ps1` et `cargo test` | 6 | Les programmes fermés : par leur chemin, ceux de l'utilisateur |
-| `rust-mindset.json` | `cargo test` seulement | 14 | Mindset en Rust : installation sans Mindset.ps1, mise à jour vers un zip au format Rust |
+| `rust-mindset.json` | `cargo test` seulement | 15 | Mindset en Rust : installation sans Mindset.ps1, mise à jour vers un zip au format Rust ; la nouvelle version inscrite pour prendre la place du dossier au redémarrage (coupure de courant) |
 | `rust-securite.json` | `cargo test` seulement | 21 | Audit du 08/11 : liens sur le zip, la signature, la liste en ligne, la destination et `X:Mindset` ; comptes accentués et tâches impossibles à réinscrire ; zip et signature trop gros |
 | `rust-supprimer.json` | `cargo test` seulement | 12 | Désinstallation d'une appli nommée (`Appli`) : sa tâche d'aide de apps.json retirée avec son dossier, jamais celle de la demande ; appli, dossier ou programme qui ne vont pas ensemble refusés |
+| `rust-aide.json` | `cargo test` seulement | 8 | Audit du 06/12 : la partie administrateur d'une appli (tâche d'aide, puis ses programmes en SYSTEM de son dossier ou du dossier mis de côté) arrêtée avant de remplacer ou de retirer ses fichiers ; jamais l'aide d'une autre appli |
 | `dossier-protege.json` | `tester-securite.ps1` et `cargo test` | 20 | Les dossiers acceptés (Test-DossierMindset) |
 | `cote-mindset-tache.json` | `tester-mini-installateur.ps1` | 5 | Côté Mindset : quelle tâche d'installation est utilisée |
 | `cote-mindset-variables.json` | `tester-mini-installateur.ps1` | 9 | Côté Mindset : variables lues par .NET, pas de demande de Windows |

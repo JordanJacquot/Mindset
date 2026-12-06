@@ -227,6 +227,9 @@ impl Systeme for Windows {
     fn retirer_tache(&mut self, dossier: &str, nom: &str) {
         taches::retirer(dossier, nom);
     }
+    fn arreter_tache(&mut self, dossier: &str, nom: &str) {
+        taches::arreter(dossier, nom);
+    }
     fn retirer_dossier_taches(&mut self, nom: &str) {
         taches::retirer_dossier(nom);
     }
@@ -281,6 +284,14 @@ impl Systeme for Windows {
     fn effacer_au_redemarrage(&mut self, chemin: &str) {
         // SAFETY : chemin valable pendant l'appel ; aucun nouveau nom (effacement)
         let _ = unsafe { MoveFileExW(&HSTRING::from(chemin), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+    }
+    fn renommer_au_redemarrage(&self, de: &std::path::Path, vers: &std::path::Path) -> bool {
+        // (sans MOVEFILE_REPLACE_EXISTING : au démarrage, Windows ne fait rien si `vers` existe déjà)
+        // SAFETY : chemins valables pendant l'appel
+        unsafe {
+            MoveFileExW(&HSTRING::from(de.as_os_str()), &HSTRING::from(vers.as_os_str()), MOVEFILE_DELAY_UNTIL_REBOOT)
+        }
+        .is_ok()
     }
     fn journal(&mut self, ligne: &str) {
         // Dans HKLM (que seul un administrateur peut changer), les dernières lignes seulement (8 000 caractères au plus)

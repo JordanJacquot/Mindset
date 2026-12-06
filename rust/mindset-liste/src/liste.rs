@@ -414,8 +414,10 @@ fn retirer_si_perimee(gardee: &Path, fichiers: &Path, version_mindset: &str, jou
     if gardee.exists() {
         journal("Liste des applis gardée : impossible de la retirer");
     } else {
+        // (même numéro : « la même », pas « plus récente », qui contredirait le refus noté juste avant)
+        let comparaison = if l.numero == livree { "est la même" } else { "est plus récente" };
         journal(&format!(
-            "Liste des applis gardée n° {} retirée : celle livrée avec Mindset (n° {livree}) est plus récente",
+            "Liste des applis gardée n° {} retirée : celle livrée avec Mindset (n° {livree}) {comparaison}",
             l.numero
         ));
     }

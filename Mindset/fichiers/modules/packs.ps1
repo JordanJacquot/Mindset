@@ -1,6 +1,6 @@
 ﻿# Mindset : thèmes personnalisés (packs) de la suite, repris des packs de Nevermind et Evermind.
 #
-# Un pack de la suite est un zip (par exemple Thème-Mario.zip) avec ses images, sa police, et un fichier de réglage
+# Un pack de la suite est un zip (par exemple Thème-Exemple.zip) avec ses images, sa police, et un fichier de réglage
 # par appli : pack-mindset.json, puis pack-<id>.json pour chaque appli de apps.json (pack-nevermind.json, pack-evermind.json...),
 # au même format que le pack.json de chaque appli. Une appli sans réglage dans le pack reprend les couleurs de celui de
 # Mindset (<données>\Mindset\packs\<id>\pack.json), qu'elle lit elle-même.

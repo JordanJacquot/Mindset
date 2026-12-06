@@ -20,8 +20,12 @@ use crate::signature::verifier_signature;
 use crate::texte::{SansMarque, commence_par_sans_casse, decoder_fichier, depuis_cp1252, egal_sans_casse};
 use crate::version::{forme_valide, plus_recente, version_scripts};
 
+/// Au prochain démarrage de Windows, le dossier `de` prendra le nom `vers` si `vers` n'existe pas à ce moment-là
+/// (MoveFileEx avec MOVEFILE_DELAY_UNTIL_REBOOT, sans remplacer). `false` : refusé par Windows.
+pub type RenommerAuRedemarrage<'a> = &'a dyn Fn(&Path, &Path) -> bool;
+
 /// Ce qu'il faut pour installer un zip.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Demande<'a> {
     /// Le zip téléchargé (ses octets)
     pub zip: &'a [u8],
@@ -41,6 +45,12 @@ pub struct Demande<'a> {
     pub appli: Option<&'a str>,
     /// Pour `version.json` : la version de Mindset qui installe (comparée à `mindset_min`)
     pub version_mindset: Option<&'a str>,
+    /// Pour Mindset lui-même (son dossier contient le programme qui le répare) : avant l'échange des dossiers, la
+    /// nouvelle version est inscrite pour prendre sa place au prochain démarrage de Windows. Une coupure de courant
+    /// entre les deux renommages ne laisse alors plus un PC sans dossier `Mindset` : Windows y met la nouvelle
+    /// version, complète, avant tout programme. Si l'échange réussit, il n'y a plus rien à renommer et Windows ne
+    /// fait rien.
+    pub renommer_au_redemarrage: Option<RenommerAuRedemarrage<'a>>,
 }
 
 /// Pourquoi une installation a été refusée.
@@ -234,6 +244,13 @@ fn suffixe_au_hasard() -> Result<String, Erreur> {
     Ok(o.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Écrit un fichier et le force sur le disque (comme une entrée extraite)
+fn ecrire_sur_disque(chemin: &Path, octets: &[u8]) -> std::io::Result<()> {
+    let mut f = std::fs::File::create(chemin)?;
+    f.write_all(octets)?;
+    f.sync_all()
+}
+
 fn supprimer_dossier(p: &Path) {
     let _ = std::fs::remove_dir_all(p);
 }
@@ -323,6 +340,10 @@ fn extraire(
         let mut fichier = std::fs::File::create(&cible).map_err(autre)?;
         copier_entree(archive, i, &mut fichier)?;
         fichier.flush().map_err(autre)?;
+        // (écrit pour de bon sur le disque avant l'échange des dossiers et l'effacement de l'ancienne version :
+        // Windows garde un temps les données en mémoire, alors que les renommages sont notés tout de suite, et une
+        // coupure de courant laisserait un programme vide)
+        fichier.sync_all().map_err(autre)?;
     }
     Ok(version_racine)
 }
@@ -406,7 +427,7 @@ fn installer_verifie(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
             Ok(existant) if existant != o => return refuser(Erreur::VersionIllisible),
             Ok(_) => {}
             Err(_) => {
-                if let Err(e) = std::fs::write(&dans_dossier, &o) {
+                if let Err(e) = ecrire_sur_disque(&dans_dossier, &o) {
                     return refuser(autre(e));
                 }
             }
@@ -463,15 +484,29 @@ fn installer_verifie(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
     };
     if destination.exists() {
         let ancien = PathBuf::from(format!("{dest_texte}.ancien-{suffixe}"));
+        // (inscrit AVANT le premier renommage : il n'y a aucun moment où le dossier manque sans que Windows sache
+        // quoi y remettre ; la nouvelle version est déjà complète et écrite sur le disque)
+        let secours = d.renommer_au_redemarrage.is_some_and(|f| f(&tmp, &destination));
         if !deplacer_avec_essais(&destination, &ancien) {
             return refuser(message_bloque(
                 "L'appli est encore ouverte (ses fichiers sont utilisés) : ferme-la puis réessaie.",
             ));
         }
+        #[cfg(test)]
+        if tests::coupure_imposee() {
+            // (le PC s'éteint ici : plus rien ne se fait)
+            return Err(Erreur::Autre("coupure imposée par le test".into()));
+        }
         if !deplacer_avec_essais(&tmp, &destination) {
             // On remet l'ancienne version telle quelle, avec les mêmes essais (l'antivirus peut la tenir encore un
             // instant). Si elle ne revient toujours pas, elle reste à côté : l'installation suivante la remettra.
             if !deplacer_avec_essais(&ancien, &destination) {
+                if secours {
+                    // (la nouvelle version est gardée : au redémarrage, Windows la met à la place du dossier manquant)
+                    return Err(message_bloque(
+                        "La nouvelle version n'a pas pu être mise en place, et l'ancienne n'a pas pu revenir (fichiers bloqués) : redémarre l'ordinateur, puis réessaie.",
+                    ));
+                }
                 return refuser(message_bloque(
                     "La nouvelle version n'a pas pu être mise en place, et l'ancienne n'a pas pu revenir (fichiers bloqués) : redémarre l'ordinateur, puis réessaie.",
                 ));
@@ -531,7 +566,109 @@ mod tests {
             version_minimale: None,
             appli: Some("appli"),
             version_mindset: Some("2.15.0"),
+            renommer_au_redemarrage: None,
         }
+    }
+
+    thread_local! {
+        /// Le PC s'éteint entre les deux renommages du prochain échange de dossiers
+        static COUPURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub(super) fn coupure_imposee() -> bool {
+        COUPURE.replace(false)
+    }
+
+    /// Le redémarrage de Windows : chaque renommage inscrit est fait, dans l'ordre, seulement si le dossier de
+    /// départ existe et que celui d'arrivée n'existe pas (MOVEFILE_DELAY_UNTIL_REBOOT sans remplacer).
+    fn redemarrer(inscrits: &std::cell::RefCell<Vec<(PathBuf, PathBuf)>>) {
+        for (de, vers) in inscrits.borrow_mut().drain(..) {
+            if de.exists() && !vers.exists() {
+                std::fs::rename(&de, &vers).unwrap();
+            }
+        }
+    }
+
+    /// Audit du 06/12 : mise à jour de Mindset coupée entre les deux renommages (il ne reste que `.ancien-` et
+    /// `.nouveau-`). Au redémarrage, Windows met la nouvelle version, complète, à la place du dossier manquant ; la
+    /// mise à jour suivante efface l'ancienne.
+    #[test]
+    fn coupure_entre_les_deux_renommages_reparee_au_redemarrage() {
+        let d = Dossier::nouveau("coupure");
+        let dest = d.0.join("Appli");
+        let z = zip_de(&[("Appli/Appli.exe", "ancienne"), ("Appli/version.json", &json("1.0.0"))]);
+        installer_verifie(&demande(&z, &dest)).unwrap();
+        let inscrits = std::cell::RefCell::new(Vec::new());
+        let noter = |de: &Path, vers: &Path| {
+            inscrits.borrow_mut().push((de.to_path_buf(), vers.to_path_buf()));
+            true
+        };
+        let z = zip_de(&[("Appli/Appli.exe", "nouvelle"), ("Appli/version.json", &json("2.0.0"))]);
+        let mut dm = demande(&z, &dest);
+        dm.renommer_au_redemarrage = Some(&noter);
+        COUPURE.set(true);
+        assert!(installer_verifie(&dm).is_err());
+        assert!(!dest.exists(), "le PC s'est éteint sans dossier de l'appli");
+        assert_eq!(inscrits.borrow().len(), 1);
+        redemarrer(&inscrits);
+        assert_eq!(std::fs::read_to_string(dest.join("Appli.exe")).unwrap(), "nouvelle");
+        assert_eq!(version_dossier(&dest).unwrap().0, "2.0.0");
+        // La mise à jour suivante efface l'ancienne version mise de côté
+        let z = zip_de(&[("Appli/Appli.exe", "suivante"), ("Appli/version.json", &json("2.1.0"))]);
+        installer_verifie(&demande(&z, &dest)).unwrap();
+        let restes: Vec<_> = std::fs::read_dir(&d.0).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(restes, vec![std::ffi::OsString::from("Appli")]);
+    }
+
+    /// L'échange a réussi : au redémarrage, le renommage inscrit ne trouve plus la nouvelle version (déjà en place) et
+    /// ne fait rien ; une coupure AVANT le premier renommage ne change rien non plus (le dossier est là).
+    #[test]
+    fn renommage_au_redemarrage_sans_effet_si_tout_s_est_bien_passe() {
+        let d = Dossier::nouveau("coupure-rien");
+        let dest = d.0.join("Appli");
+        let z = zip_de(&[("Appli/Appli.exe", "ancienne"), ("Appli/version.json", &json("1.0.0"))]);
+        installer_verifie(&demande(&z, &dest)).unwrap();
+        let inscrits = std::cell::RefCell::new(Vec::new());
+        let noter = |de: &Path, vers: &Path| {
+            inscrits.borrow_mut().push((de.to_path_buf(), vers.to_path_buf()));
+            true
+        };
+        let z = zip_de(&[("Appli/Appli.exe", "nouvelle"), ("Appli/version.json", &json("2.0.0"))]);
+        let mut dm = demande(&z, &dest);
+        dm.renommer_au_redemarrage = Some(&noter);
+        installer_verifie(&dm).unwrap();
+        assert_eq!(inscrits.borrow().len(), 1);
+        // (un reste de même nom que la nouvelle version, recréé par une autre installation : le dossier est là, rien
+        // n'est remplacé)
+        std::fs::create_dir_all(&inscrits.borrow()[0].0).unwrap();
+        redemarrer(&inscrits);
+        assert_eq!(std::fs::read_to_string(dest.join("Appli.exe")).unwrap(), "nouvelle");
+    }
+
+    /// La nouvelle version ne prend pas sa place et l'ancienne ne revient pas (fichiers bloqués) : avec le renommage
+    /// au redémarrage, la nouvelle version est gardée, et Windows la met en place au redémarrage demandé.
+    #[test]
+    fn double_blocage_la_nouvelle_version_se_met_en_place_au_redemarrage() {
+        let d = Dossier::nouveau("double-blocage");
+        let dest = d.0.join("Appli");
+        let z = zip_de(&[("Appli/Appli.exe", "ancienne"), ("Appli/version.json", &json("1.0.0"))]);
+        installer_verifie(&demande(&z, &dest)).unwrap();
+        let inscrits = std::cell::RefCell::new(Vec::new());
+        let noter = |de: &Path, vers: &Path| {
+            inscrits.borrow_mut().push((de.to_path_buf(), vers.to_path_buf()));
+            true
+        };
+        imposer_echecs(".nouveau-", 6);
+        imposer_echecs(".ancien-", 6);
+        let z = zip_de(&[("Appli/Appli.exe", "nouvelle"), ("Appli/version.json", &json("2.0.0"))]);
+        let mut dm = demande(&z, &dest);
+        dm.renommer_au_redemarrage = Some(&noter);
+        let e = installer_verifie(&dm).unwrap_err();
+        ECHECS.with_borrow_mut(Vec::clear);
+        assert!(matches!(e, Erreur::Bloque(_)), "{e:?}");
+        assert!(!dest.exists());
+        redemarrer(&inscrits);
+        assert_eq!(std::fs::read_to_string(dest.join("Appli.exe")).unwrap(), "nouvelle");
     }
 
     fn json(version: &str) -> String {

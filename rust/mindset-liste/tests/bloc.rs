@@ -277,7 +277,8 @@ fn liste_gardee_depassee_retiree_une_fois() {
                      {livree})) : celle livrée avec Mindset est prise"
                 ),
                 format!(
-                    "Liste des applis gardée n° 4 retirée : celle livrée avec Mindset (n° {livree}) est plus récente"
+                    "Liste des applis gardée n° 4 retirée : celle livrée avec Mindset (n° {livree}) {}",
+                    if livree == "4" { "est la même" } else { "est plus récente" }
                 ),
             ]
         );

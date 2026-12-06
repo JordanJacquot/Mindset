@@ -159,7 +159,11 @@ impl Travail {
         let fz = self.telechargements.join(format!("{}.zip", self.id));
         let fs = self.telechargements.join(format!("{}.zip.sig", self.id));
         ecrire_entier(&fz, &zip)?;
-        ecrire_entier(&fs, &sig)?;
+        if let Err(e) = ecrire_entier(&fs, &sig) {
+            // (un zip sans sa signature ne servira jamais : il ne reste pas sur le disque)
+            let _ = std::fs::remove_file(&fz);
+            return Err(e);
+        }
         Ok(
             json!({ "version": self.version, "zip": fz.to_string_lossy(), "sig": fs.to_string_lossy(), "dossier_zip": dz }),
         )
@@ -167,11 +171,47 @@ impl Travail {
 }
 
 /// Écrit à côté puis renomme : jamais un fichier à moitié écrit si Mindset s'arrête en route.
+/// Le fichier à moitié écrit (disque plein) est effacé : il ne reste pas jusqu'à 200 Mo inutiles.
 fn ecrire_entier(f: &std::path::Path, o: &[u8]) -> Result<(), String> {
+    ecrire_entier_avec(f, o, |t, o| std::fs::write(t, o))
+}
+
+/// [`ecrire_entier`], avec l'écriture donnée (les tests imposent un disque plein)
+fn ecrire_entier_avec(
+    f: &std::path::Path,
+    o: &[u8],
+    ecrire: impl Fn(&std::path::Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
     let tmp = PathBuf::from(format!("{}.tmp", f.display()));
-    std::fs::write(&tmp, o).map_err(|e| e.to_string())?;
+    if let Err(e) = ecrire(&tmp, o) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
     std::fs::rename(&tmp, f).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Audit du 06/12 : disque plein pendant l'écriture, le fichier à moitié écrit est effacé
+    #[test]
+    fn ecriture_coupee_ne_laisse_rien() {
+        let d = std::env::temp_dir().join(format!("mindset-installations-ecriture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("appli.zip");
+        let disque_plein = |t: &std::path::Path, o: &[u8]| -> std::io::Result<()> {
+            std::fs::write(t, &o[..o.len() / 2])?;
+            Err(std::io::Error::other("disque plein"))
+        };
+        assert!(ecrire_entier_avec(&f, b"contenu du zip", disque_plein).is_err());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "aucun reste");
+        ecrire_entier(&f, b"contenu du zip").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"contenu du zip");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

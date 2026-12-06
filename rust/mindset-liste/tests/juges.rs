@@ -443,7 +443,8 @@ fn gardee_perimee_retiree(op: &str, mut v: Value) -> Value {
     j.insert(
         i + 1,
         json!(format!(
-            "Liste des applis gardée n° {numero} retirée : celle livrée avec Mindset (n° {livree}) est plus récente"
+            "Liste des applis gardée n° {numero} retirée : celle livrée avec Mindset (n° {livree}) {}",
+            if numero == livree { "est la même" } else { "est plus récente" }
         )),
     );
     v["disque"]["gardee"] = Value::Null;

@@ -509,6 +509,12 @@ de programmes (il est protégé).
   la demande. Une tâche déjà absente (retirée par le désinstalleur de l'appli, comme pour Nevermind) n'est pas une
   erreur. Sans `Appli` (appli sans aide, ancien Mindset) : comme avant, aucune tâche touchée
   (`rust/mindset-installateur/src/installateur.rs`, `fn supprimer` ; cas `cas/installateur/rust-supprimer.json`).
+- **Partie administrateur qui tourne encore (audit du 06/12)** : avant de remplacer (`appli`) ou de retirer
+  (`supprimer` avec `Appli`) les fichiers d'une appli avec `aide`, l'installateur arrête ce que sa tâche
+  `\Mindset\<aide>` a lancé (Stop de la tâche, qui reste inscrite), puis ferme les programmes en SYSTEM dont le chemin
+  est dans le dossier de l'appli ou dans un `<Appli>.ancien-xxxx` d'une mise à jour d'avant ; jamais ceux d'un autre
+  dossier. L'appli relance son aide par sa tâche quand elle en a besoin : elle doit le refaire si l'aide ne répond
+  plus (cas `cas/installateur/rust-aide.json`).
 - **Depuis « Désinstaller Mindset »** (`outils/desinstalleur.cs`) : chaque désinstalleur de apps.json est lancé avec
   `-GarderDonnees` ou `-SupprimerDonnees` (`desinstalleur.cs:15-18`, `:780-803`, ligne 790), dans le dossier de
   l'appli, 10 minutes au plus ; réussi si `exe` a disparu. Si apps.json manque, un `*sinstaller *.exe` trouvé dans le

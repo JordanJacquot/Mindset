@@ -148,6 +148,12 @@ pub fn page_a_rouvrir(nom: &str) -> bool {
     matches!(nom, "RenderProcessExited" | "RenderProcessUnresponsive")
 }
 
+/// Le processus principal de WebView2 s'est arrêté : la vue est fermée pour de bon (WebView2 ne la recrée pas, et
+/// `Navigate` n'y peut rien). Seule une relance de Mindset rend une page (programme.rs).
+pub fn mindset_a_relancer(nom: &str) -> bool {
+    nom == "BrowserProcessExited"
+}
+
 /// Surveille les incidents de WebView2 (`ProcessFailed`) : la page est rouverte si besoin, puis `rappel` reçoit le
 /// nom de l'incident (sur le fil de la fenêtre).
 pub fn surveiller_incidents(f: &WebviewWindow, rappel: impl Fn(&'static str) + Send + 'static) -> tauri::Result<()> {

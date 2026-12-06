@@ -42,6 +42,8 @@ use crate::systeme::{CompteTache, Instances, NouvelleTache, Processus, Systeme, 
 
 /// « Applications installées » de Windows : l'entrée de Mindset.
 const CLE_DESINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Mindset";
+/// Le compte SYSTEM, celui des parties administrateur des applis.
+const SID_SYSTEME: &str = "S-1-5-18";
 /// Le désinstalleur autonome, à côté de Mindset.exe.
 const NOM_DESINSTALLEUR: &str = "Desinstaller Mindset.exe";
 /// Les comptes d'administration : Administrateurs, SYSTEM, TrustedInstaller.
@@ -208,7 +210,7 @@ impl Installateur<'_> {
     }
     fn copier_fichier(&self, de: &str, vers_dossier: &str) -> Res<()> {
         let cible = joindre(vers_dossier, feuille(de));
-        std::fs::copy(self.sys.reel(de), self.sys.reel(&cible)).map(|_| ()).map_err(|e| format!("{de} : {e}"))
+        copier_sur_disque(&self.sys.reel(de), &self.sys.reel(&cible)).map_err(|e| format!("{de} : {e}"))
     }
     /// Copy-Item -Recurse d'un dossier dans un autre (le dossier copié garde son nom).
     fn copier_dossier(&self, de: &str, vers_dossier: &str) -> Res<()> {
@@ -220,7 +222,7 @@ impl Installateur<'_> {
                 if e.file_type()?.is_dir() {
                     copier(&e.path(), &cible)?;
                 } else {
-                    std::fs::copy(e.path(), &cible)?;
+                    copier_sur_disque(&e.path(), &cible)?;
                 }
             }
             Ok(())
@@ -639,7 +641,9 @@ impl Installateur<'_> {
     // =========================================================================================================
 
     /// Stop-Programme : ferme les programmes lancés depuis `dossier` (sous-dossiers compris), et seulement eux,
-    /// trouvés par leur CHEMIN (jamais par leur nom), et seulement ceux de l'utilisateur de Mindset.
+    /// trouvés par leur CHEMIN (jamais par leur nom), et seulement ceux de l'utilisateur de Mindset ou de SYSTEM (la
+    /// partie administrateur de l'appli, lancée par sa tâche). Le dossier mis de côté par une mise à jour d'avant
+    /// (`<dossier>.ancien-xxxx`) compte aussi : un programme qui y tournait encore l'empêchait d'être effacé.
     fn arreter_programmes(&mut self, nom: &str, dossier: &str) -> Res<()> {
         if !regles::programme(nom) {
             return Err("Nom de programme refusé.".into());
@@ -647,7 +651,13 @@ impl Installateur<'_> {
         if dossier.is_empty() {
             return Err("Dossier refusé.".into());
         }
-        let dans = format!(r"{}\", chemin_complet(dossier)?.trim_end_matches('\\'));
+        let complet = chemin_complet(dossier)?.trim_end_matches('\\').to_string();
+        let dans = format!(r"{complet}\");
+        let ancien = format!("{complet}.ancien-");
+        let dans_dossier = |c: &str| {
+            apres_debut(c, &dans).is_some()
+                || apres_debut(c, &ancien).is_some_and(|reste| reste.contains('\\') && !reste.starts_with('\\'))
+        };
         let moi = self.sys.pid();
         let session = self.sys.session();
         let sid = self.p.sid.clone();
@@ -655,15 +665,13 @@ impl Installateur<'_> {
             .sys
             .processus()
             .into_iter()
+            .filter(|p| p.id != moi && p.chemin.as_deref().is_some_and(|c| !c.is_empty() && dans_dossier(c)))
             .filter(|p| {
-                p.id != moi && p.chemin.as_deref().is_some_and(|c| !c.is_empty() && apres_debut(c, &dans).is_some())
-            })
-            .filter(|p| {
-                if sid.is_empty() {
-                    p.session == session
-                } else {
-                    self.sys.proprietaire_processus(p.id).is_some_and(|s| egal(&s, &sid))
+                let compte = self.sys.proprietaire_processus(p.id);
+                if compte.as_deref().is_some_and(|s| egal(s, SID_SYSTEME)) {
+                    return true;
                 }
+                if sid.is_empty() { p.session == session } else { compte.is_some_and(|s| egal(&s, &sid)) }
             })
             .collect();
         if liste.is_empty() {
@@ -674,6 +682,18 @@ impl Installateur<'_> {
         }
         self.sys.pause(800);
         Ok(())
+    }
+
+    /// La partie administrateur d'une appli (`tache_aide`, le nom de apps.json) : ce que sa tâche a lancé est arrêté
+    /// avant de remplacer ou de retirer les fichiers. Sinon, l'ancienne aide (en SYSTEM) continuait de tourner
+    /// depuis le dossier mis de côté, et la nouvelle ne pouvait pas démarrer (tâche « une seule à la fois »).
+    /// Ses programmes encore ouverts sont fermés ensuite par [`Self::arreter_programmes`].
+    fn arreter_aide(&mut self, tache_aide: &str) {
+        if tache_aide.is_empty() || !regles::tache_aide(tache_aide) {
+            return;
+        }
+        self.sys.arreter_tache(DOSSIER_TACHES, tache_aide);
+        self.sys.journal(&format!("Tâche « {DOSSIER_TACHES}{tache_aide} » arrêtée avant de toucher aux fichiers"));
     }
 
     /// Get-CommandeDesinstallation : le désinstalleur autonome s'il est là, sinon Mindset.exe -Desinstaller.
@@ -893,7 +913,8 @@ impl Installateur<'_> {
             ));
         }
         // Mindset a demandé confirmation avant de fermer l'appli : tout ce qui tourne depuis son dossier, rien
-        // d'autre
+        // d'autre (sa partie administrateur d'abord : sa tâche, puis ses programmes en SYSTEM)
+        self.arreter_aide(&app.tache_aide);
         self.arreter_programmes(&exe, &dest)?;
         let minimale = self.version_gardee(&app.id);
         let version_mindset = version_dossier(&self.sys.reel(&self.dossier_exe));
@@ -909,6 +930,8 @@ impl Installateur<'_> {
             version_minimale: Some(minimale.as_str()).filter(|m| !m.is_empty()),
             appli: Some(&app.id),
             version_mindset: Some(version_mindset.as_str()).filter(|v| !v.is_empty()),
+            // (une appli dont le dossier manque est vue « non installée » par Mindset, qui la réinstalle)
+            renommer_au_redemarrage: None,
         })
         .map_err(|e| e.to_string())?;
         let installe = dest;
@@ -1054,6 +1077,9 @@ impl Installateur<'_> {
         }
         if self.existe(&dest) {
             let ancien = format!("{dest}.ancien-{}", suffixe());
+            // (coupure de courant entre les deux renommages : Windows met la nouvelle copie en place au redémarrage ;
+            // si tout se passe bien, il n'y a plus rien à renommer et Windows ne fait rien)
+            let _ = self.sys.renommer_au_redemarrage(&self.sys.reel(&tmp), &self.sys.reel(&dest));
             self.renommer(&dest, &ancien)?;
             self.renommer(&tmp, &dest)?;
             let _ = self.supprimer_tout(&ancien);
@@ -1148,6 +1174,10 @@ impl Installateur<'_> {
         let (octets, sig) = self.lire_zip_et_signature()?;
         let cles = self.sys.reel(&joindre(&joindre(&self.dossier_exe, "fichiers"), "cles-publiques"));
         let dest_reel = self.sys.reel(&dest);
+        // (une coupure de courant entre les deux renommages laisserait un PC sans dossier Mindset, donc sans rien
+        // pour le réparer : Windows y remettra la nouvelle version au redémarrage)
+        let sys: &dyn Systeme = &*self.sys;
+        let au_redemarrage = |de: &std::path::Path, vers: &std::path::Path| sys.renommer_au_redemarrage(de, vers);
         paquet::installer(&paquet::Demande {
             zip: &octets,
             signature: &sig,
@@ -1158,6 +1188,7 @@ impl Installateur<'_> {
             version_minimale: None,
             appli: Some("mindset"),
             version_mindset: None,
+            renommer_au_redemarrage: Some(&au_redemarrage),
         })
         .map_err(|e| e.to_string())?;
         // L'installateur qui tourne est resté dans l'ancien dossier, mis de côté : il est retiré
@@ -1203,6 +1234,7 @@ impl Installateur<'_> {
         // (l'appli nommée par la demande, vérifiée AVANT de rien arrêter : sa partie administrateur est retirée avec
         // elle, sous le nom de apps.json, jamais celui de la demande ; sans `Appli`, comme avant)
         let mut tache_aide = String::new();
+        let mut exe_appli = String::new();
         if !self.p.appli.is_empty() {
             let app = self.appli_connue(&self.p.appli.clone())?;
             if !egal(feuille(&dest), &app.nom) {
@@ -1212,13 +1244,18 @@ impl Installateur<'_> {
                 return Err("Nom de programme refusé.".into());
             }
             tache_aide = app.tache_aide;
+            exe_appli = app.exe;
         }
         if self.p.attendre_pid != 0 {
             self.sys.attendre_fin(self.p.attendre_pid, 30);
         }
+        // (une appli avec aide : sa tâche arrêtée, puis ses programmes fermés, même sans `Exe` dans la demande)
+        self.arreter_aide(&tache_aide);
         if !self.p.exe.is_empty() {
             let exe = self.p.exe.clone();
             self.arreter_programmes(&exe, &dest)?;
+        } else if !tache_aide.is_empty() {
+            self.arreter_programmes(&exe_appli, &dest)?;
         }
         if !egal(feuille(&dest), chemins::DOSSIER_MINDSET) {
             if self.existe(&dest) {
@@ -1430,6 +1467,17 @@ fn texte_utf(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
 
+/// Copie un fichier et le force sur le disque (Windows garde un temps les données en mémoire, alors que l'échange
+/// des dossiers qui suit est noté tout de suite : une coupure de courant laisserait un programme vide).
+fn copier_sur_disque(de: &std::path::Path, vers: &std::path::Path) -> std::io::Result<()> {
+    std::fs::copy(de, vers)?;
+    // (un fichier en lecture seule, copié avec cet attribut, ne s'ouvre pas en écriture : il reste tel quel)
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(vers) {
+        f.sync_all()?;
+    }
+    Ok(())
+}
+
 /// Un point d'analyse NTFS (lien symbolique, point de jonction...) : l'attribut ReparsePoint.
 fn lien(m: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -1505,5 +1553,29 @@ mod tests {
         assert_eq!(remplacer_sans_casse(r"%systemdrive%\Users\x", "%SystemDrive%", "C:"), r"C:\Users\x");
         assert_eq!(suffixe().len(), 8);
         assert_eq!(texte_utf(b"\xEF\xBB\xBF{}"), "{}");
+    }
+
+    /// Audit du 06/12 : la copie est forcée sur le disque ; un fichier en lecture seule se copie quand même
+    #[test]
+    fn copie_forcee_sur_le_disque() {
+        let d = std::env::temp_dir().join(format!("mindset-installateur-copie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b, c) = (d.join("a.txt"), d.join("b.txt"), d.join("c.txt"));
+        std::fs::write(&a, "contenu").unwrap();
+        copier_sur_disque(&a, &b).unwrap();
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "contenu");
+        let mut droits = std::fs::metadata(&a).unwrap().permissions();
+        droits.set_readonly(true);
+        std::fs::set_permissions(&a, droits).unwrap();
+        copier_sur_disque(&a, &c).unwrap();
+        assert_eq!(std::fs::read_to_string(&c).unwrap(), "contenu");
+        for f in [&a, &c] {
+            let mut droits = std::fs::metadata(f).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            droits.set_readonly(false);
+            let _ = std::fs::set_permissions(f, droits);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

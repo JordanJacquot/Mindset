@@ -44,6 +44,9 @@ struct Contexte {
     taches_accentuees: bool,
     /// Le nom d'une tâche que Windows refuse de réinscrire (elle garde un mot de passe, par exemple)
     modification_ko: String,
+    /// Des programmes en SYSTEM (la partie administrateur d'une appli, lancée par sa tâche) : dans le dossier de
+    /// l'appli, dans celui mis de côté par une mise à jour d'avant, et ailleurs
+    aide_systeme: bool,
 }
 
 struct FauxPc {
@@ -333,6 +336,9 @@ impl Systeme for FauxPc {
             "ACTION tâche retirée : -TaskPath {dossier} -TaskName {nom} -Confirm:False -ErrorAction SilentlyContinue"
         ));
     }
+    fn arreter_tache(&mut self, dossier: &str, nom: &str) {
+        self.noter(&format!("ACTION Stop-ScheduledTask {dossier}{nom}"));
+    }
     fn retirer_dossier_taches(&mut self, nom: &str) {
         self.noter(&format!("ACTION dossier de tâches retiré : {nom}"));
     }
@@ -363,7 +369,7 @@ impl Systeme for FauxPc {
         // ouverts par un autre compte, dans d'autres sessions
         let pm = self.pm();
         let p = |id: u32, c: Option<String>, s: u32| Processus { id, chemin: c, session: s };
-        vec![
+        let mut v = vec![
             p(101, Some(format!(r"{pm}\Mindset\Mindset.exe")), SESSION),
             p(102, Some(format!(r"{pm}\Appli\Mindset.exe")), SESSION),
             p(103, Some(format!(r"{pm}\Appli\Appli.exe")), SESSION),
@@ -374,10 +380,27 @@ impl Systeme for FauxPc {
             p(108, None, SESSION),
             p(109, Some(format!(r"{pm}\Appli\Mindset.exe")), 98),
             p(110, Some(format!(r"{pm}\Appli\Appli.exe")), 99),
-        ]
+        ];
+        if self.ctx.aide_systeme {
+            // (en SYSTEM, session 0 : l'aide de l'appli et un outil qu'elle a lancé, l'ancienne aide restée dans le
+            // dossier mis de côté par une mise à jour d'avant, l'aide d'une autre appli, et un service ailleurs)
+            v.extend([
+                p(111, Some(format!(r"{pm}\Appli\Aide.exe")), 0),
+                p(112, Some(format!(r"{pm}\Appli\outils\Mesure.exe")), 0),
+                p(113, Some(format!(r"{pm}\Appli.ancien-0000abcd\Aide.exe")), 0),
+                p(114, Some(format!(r"{pm}\AppliBis\Aide.exe")), 0),
+                p(115, Some(format!(r"{pm}\AppliBis.ancien-0000abcd\Aide.exe")), 0),
+                p(116, Some(format!(r"{}\ailleurs\Service.exe", self.tmp)), 0),
+            ]);
+        }
+        v
     }
     fn proprietaire_processus(&self, id: u32) -> Option<String> {
-        Some(if id == 109 || id == 110 { SID_AUTRE.into() } else { SID.into() })
+        Some(match id {
+            109 | 110 => SID_AUTRE.into(),
+            111..=116 => "S-1-5-18".into(),
+            _ => SID.into(),
+        })
     }
     fn arreter(&mut self, p: &Processus) {
         self.noter(&format!("ACTION arrêt du programme {}", p.chemin.as_deref().unwrap_or("")));
@@ -397,6 +420,10 @@ impl Systeme for FauxPc {
     }
     fn journal(&mut self, ligne: &str) {
         self.noter(&format!("JOURNAL {ligne}"));
+    }
+    fn renommer_au_redemarrage(&self, de: &Path, vers: &Path) -> bool {
+        self.noter(&format!("ACTION renommage au redémarrage : {} -> {}", de.display(), vers.display()));
+        true
     }
 }
 
@@ -773,7 +800,7 @@ struct Resultat {
 
 const CHAMPS_ENTREE: [&str; 8] =
     ["lancement", "demande", "demande_texte", "demande_absente", "taille", "sid", "sans_resultat", "contexte"];
-const CHAMPS_CONTEXTE: [&str; 14] = [
+const CHAMPS_CONTEXTE: [&str; 15] = [
     "fichiers",
     "retirer",
     "copier",
@@ -786,6 +813,7 @@ const CHAMPS_CONTEXTE: [&str; 14] = [
     "recu",
     "taches_accentuees",
     "modification_ko",
+    "aide_systeme",
     "liens",
     "tailles",
 ];
@@ -1003,6 +1031,7 @@ impl Banc {
             sid_tache: texte(ctx.get("sid_tache").unwrap_or(&Value::Null)),
             taches_accentuees: ctx.get("taches_accentuees").and_then(Value::as_bool).unwrap_or(false),
             modification_ko: texte(ctx.get("modification_ko").unwrap_or(&Value::Null)),
+            aide_systeme: ctx.get("aide_systeme").and_then(Value::as_bool).unwrap_or(false),
         };
         let recu = ctx.get("recu").map(texte).filter(|r| !r.is_empty());
 
@@ -1474,7 +1503,7 @@ fn verifier(r: &Resultat, a: &Map<String, Value>) -> Vec<String> {
 // =============================================================================================================
 
 /// Le nombre de cas attendu au moins dans chaque fichier (un cas retiré ou un fichier vidé fait échouer le test)
-const MINIMUM_CAS: [(&str, usize); 13] = [
+const MINIMUM_CAS: [(&str, usize); 14] = [
     ("demande.json", 31),
     ("appli.json", 66),
     ("mindset.json", 16),
@@ -1487,11 +1516,13 @@ const MINIMUM_CAS: [(&str, usize); 13] = [
     ("programmes.json", 6),
     // (Mindset en Rust : lu seulement ici, pas par tester-installer.ps1, l'ancienne version PowerShell de l'installateur
     // ne connaissant pas ce dossier)
-    ("rust-mindset.json", 14),
+    ("rust-mindset.json", 15),
     // (audit du 08/11 : liens, comptes accentués, tailles ; lu seulement ici, comme rust-mindset.json)
     ("rust-securite.json", 21),
     // (désinstallation d'une appli nommée, sa tâche d'aide retirée avec elle ; lu seulement ici)
     ("rust-supprimer.json", 12),
+    // (audit du 06/12 : la partie administrateur arrêtée avant de toucher aux fichiers de l'appli ; lu seulement ici)
+    ("rust-aide.json", 8),
 ];
 
 fn lire_corpus(nom: &str) -> Value {

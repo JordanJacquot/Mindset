@@ -1,7 +1,7 @@
 ﻿# Mindset : page Paramètres (thème de la suite, démarrage avec Windows, dossiers, désinstallation).
 # Chargé par Mindset.ps1 après accueil.ps1.
 
-# Une carte de thème : $Cle est ce qui va dans suite.json (« neon », « pack:mario »), $Id le thème de couleurs
+# Une carte de thème : $Cle est ce qui va dans suite.json (« neon », « pack:exemple »), $Id le thème de couleurs
 function New-ChoixTheme([string]$Cle, [string]$Id, [string]$Nom, [string]$Desc, $Pack) {
     $th = $AppThemes[$Id]
     $actuel = ($Cle -eq $ThemeSetting)
@@ -27,7 +27,7 @@ function New-ChoixTheme([string]$Cle, [string]$Id, [string]$Nom, [string]$Desc, 
         try {
             $im = New-Object System.Windows.Controls.Image
             $src = (Get-SheetFrames $image[0] $image[1])[0]
-            # Une « mascotte » qui est en fait une bande de chargement (Dofus : un personnage entre deux portails, très
+            # Une « mascotte » qui est en fait une bande de chargement (un thème perso : un personnage entre deux portails, très
             # large) serait minuscule dans le cadre : le logo du pack la remplace
             if ($Pack.Mascotte -and $Pack.Logo -and $src.PixelWidth -gt 2 * $src.PixelHeight) { $src = (Get-SheetFrames $Pack.Logo $Pack.LogoFrames)[0] }
             $im.Source = $src; $im.Height = 34; $im.Width = 48; $im.Stretch = 'Uniform'

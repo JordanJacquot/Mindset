@@ -69,6 +69,44 @@ enum Ordre {
     Fermer(Sender<()>),
 }
 
+/// La page cachée depuis tant est mise en veille profonde (vue.ps1 : une minute).
+const VEILLE_APRES: Duration = Duration::from_secs(60);
+/// Pas de relance après l'arrêt du processus principal de WebView2 si Mindset tourne depuis moins que ça : au plus
+/// une relance en 10 minutes, jamais en boucle.
+const RELANCE_INCIDENT_APRES: Duration = Duration::from_secs(600);
+
+/// Le processus principal de WebView2 s'est arrêté (levé par le gestionnaire d'incidents, lu au pas suivant du fil
+/// de la fenêtre) : la vue est fermée pour de bon, seule une relance de Mindset rend une page.
+static NAVIGATEUR_ARRETE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// La veille profonde de la page (`TrySuspend`) : demandée une fois quand elle est cachée depuis [`VEILLE_APRES`],
+/// le réveil (`Resume`) dès qu'elle est de nouveau vue.
+#[derive(Debug, Default)]
+struct Veille {
+    cachee_depuis: Option<Instant>,
+    en_veille: bool,
+}
+
+impl Veille {
+    /// La page est-elle vue en ce moment ? `Some(true)` : la mettre en veille ; `Some(false)` : la réveiller.
+    fn suivre(&mut self, vue: bool, maintenant: Instant) -> Option<bool> {
+        if vue {
+            self.cachee_depuis = None;
+            if self.en_veille {
+                self.en_veille = false;
+                return Some(false);
+            }
+            return None;
+        }
+        let depuis = *self.cachee_depuis.get_or_insert(maintenant);
+        if !self.en_veille && maintenant.saturating_duration_since(depuis) >= VEILLE_APRES {
+            self.en_veille = true;
+            return Some(true);
+        }
+        None
+    }
+}
+
 /// La file des ordres vers le fil des blocs (la page y dépose ses messages depuis n'importe quel fil).
 static ORDRES: OnceLock<Sender<Ordre>> = OnceLock::new();
 
@@ -91,6 +129,13 @@ struct Etat {
     dernier_signal: Instant,
     vu: Option<(bool, bool)>,
     fin: Option<(bool, Option<PathBuf>)>,
+    /// La relance demandée après l'arrêt du processus principal de WebView2 : avec `-Demarrage` (cachée près de
+    /// l'horloge) si la fenêtre l'était
+    relance_cachee: bool,
+    /// La veille profonde de la page cachée
+    veille: Veille,
+    /// Le lancement de ce Mindset (pas de relance après un incident de WebView2 dans les 10 premières minutes)
+    debut: Instant,
     essai: bool,
     /// Les demandes faites au démarrage des blocs, avant que la fenêtre n'existe (la couleur de la barre de titre...)
     au_depart: Vec<Demande>,
@@ -283,6 +328,9 @@ Retélécharge Mindset et remplace tout le dossier.",
             dernier_signal: Instant::now(),
             vu: None,
             fin: None,
+            relance_cachee: false,
+            veille: Veille::default(),
+            debut: Instant::now(),
             essai,
             au_depart,
         })
@@ -374,6 +422,9 @@ fn ouvrir_fenetre(app: &App, suite: &Path, donnees: &Path) {
     let suivi = webview2::surveiller_incidents(&f, move |nom| {
         let rouverte = if webview2::page_a_rouvrir(nom) { ", page rouverte" } else { "" };
         pour_incident(&format!("Écran : incident de WebView2 ({nom}){rouverte}"));
+        if webview2::mindset_a_relancer(nom) {
+            NAVIGATEUR_ARRETE.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let valeur = Value::String(nom.to_string());
         ordonner(Ordre::Message(MessagePage::Action { id: "console:incident".into(), valeur, ecran: String::new() }));
     });
@@ -503,8 +554,13 @@ impl Etat {
                     }
                     let maintenant = (f.is_visible().unwrap_or(false), f.is_minimized().unwrap_or(false));
                     // (12/11, écran noir) la page suit aussi la fenêtre montrée ou cachée par Mindset lui-même : sinon
-                    // tour() ne voit aucun changement, et WebView2 garde la page cachée (rien n'est dessiné)
-                    let _ = webview2::page_visible(f, maintenant.0 && !maintenant.1);
+                    // tour() ne voit aucun changement, et WebView2 garde la page cachée (rien n'est dessiné). Réveillée
+                    // d'abord si elle était en veille profonde.
+                    let vue = maintenant.0 && !maintenant.1;
+                    if let Some(veille) = self.veille.suivre(vue, Instant::now()) {
+                        let _ = webview2::page_en_veille(f, veille);
+                    }
+                    let _ = webview2::page_visible(f, vue);
                     self.vu = Some(maintenant);
                 }
                 Demande::BarreDeTitre(c) => {
@@ -550,13 +606,29 @@ impl Etat {
                 ordonner(Ordre::Evenement(mindset_noyau::signaux::AFFICHER_DEMANDE));
             }
         }
+        // Le processus principal de WebView2 s'est arrêté : la page ne reviendra pas, Mindset se relance (cachée près
+        // de l'horloge si la fenêtre l'était), au plus une fois en 10 minutes
+        if NAVIGATEUR_ARRETE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if self.debut.elapsed() >= RELANCE_INCIDENT_APRES {
+                self.journal("Écran : WebView2 arrêté, Mindset se relance");
+                self.relance_cachee = !self.vu.is_some_and(|v| v.0 && !v.1);
+                self.demandes(vec![Demande::Fin { relancer: true, lancer_apres: None }], app);
+                return;
+            }
+            self.journal("Écran : WebView2 arrêté peu après le lancement, pas de relance (au plus une en 10 minutes)");
+        }
         // La fenêtre a changé d'elle-même : la vue suit, la page se met en veille si personne ne la voit
         let Some(f) = self.fenetre.as_ref() else { return };
         let maintenant = (f.is_visible().unwrap_or(false), f.is_minimized().unwrap_or(false));
+        let vue = maintenant.0 && !maintenant.1;
+        // (veille profonde une minute après avoir été cachée, réveil avant d'être montrée)
+        if let Some(veille) = self.veille.suivre(vue, Instant::now()) {
+            let _ = webview2::page_en_veille(f, veille);
+        }
         if self.vu != Some(maintenant) {
             let reduite_avant = self.vu.is_some_and(|v| v.1);
             self.vu = Some(maintenant);
-            let _ = webview2::page_visible(f, maintenant.0 && !maintenant.1);
+            let _ = webview2::page_visible(f, vue);
             ordonner(Ordre::Fenetre { visible: maintenant.0, reduite: maintenant.1 });
             if maintenant.1 && !reduite_avant {
                 ordonner(Ordre::Evenement(mindset_noyau::signaux::REDUITE));
@@ -653,23 +725,25 @@ fn finir() -> ! {
         // (la place est libérée avant toute relance : le nouveau Mindset prend le verrou)
         etat.instance = None;
         let (relancer, apres) = etat.fin.clone().unwrap_or((false, None));
-        Some((relancer, apres, etat.exe.clone(), etat.donnees.clone(), etat.essai))
+        Some((relancer, apres, etat.exe.clone(), etat.donnees.clone(), etat.essai, etat.relance_cachee))
     });
-    if let Some((relancer, apres, exe, donnees, essai)) = suite
+    if let Some((relancer, apres, exe, donnees, essai, cachee)) = suite
         && !essai
     {
-        let lancer = |p: &Path| {
+        let lancer = |p: &Path, arguments: &[&str]| {
             let dossier = p.parent().map(Path::to_path_buf).unwrap_or_default();
-            let r = std::process::Command::new(p).current_dir(dossier).creation_flags(SANS_CONSOLE).spawn();
+            let r =
+                std::process::Command::new(p).args(arguments).current_dir(dossier).creation_flags(SANS_CONSOLE).spawn();
             if let Err(e) = r {
                 journal_dans(&donnees, &format!("Relance impossible ({e})"));
             }
         };
         if relancer {
             let _ = std::fs::write(donnees.join("relance.marque"), std::process::id().to_string());
-            lancer(&exe);
+            // (après un incident de WebView2 pendant que Mindset était caché : il revient caché près de l'horloge)
+            lancer(&exe, if cachee { &["-Demarrage"] } else { &[] });
         } else if let Some(p) = apres {
-            lancer(&p);
+            lancer(&p, &[]);
         }
     }
     quitter_sans_rien_lacher(0)
@@ -707,5 +781,34 @@ mod tests {
         for a in ["calc.exe", "file:///C:/x", "javascript:x", "..\\x", ""] {
             assert!(!adresse_ouvrable(a), "{a}");
         }
+    }
+
+    /// Audit du 06/12 : la page cachée est mise en veille une fois, une minute après ; réveillée dès qu'elle est vue
+    #[test]
+    fn veille_de_la_page_cachee() {
+        let t0 = Instant::now();
+        let mut v = Veille::default();
+        assert_eq!(v.suivre(true, t0), None, "vue : rien à faire");
+        assert_eq!(v.suivre(false, t0), None, "cachée à l'instant");
+        assert_eq!(v.suivre(false, t0 + Duration::from_secs(59)), None);
+        assert_eq!(v.suivre(false, t0 + VEILLE_APRES), Some(true), "une minute après : en veille");
+        assert_eq!(v.suivre(false, t0 + Duration::from_secs(600)), None, "une seule fois");
+        assert_eq!(v.suivre(true, t0 + Duration::from_secs(601)), Some(false), "montrée : réveillée");
+        assert_eq!(v.suivre(true, t0 + Duration::from_secs(602)), None);
+        // cachée de nouveau : la minute repart de zéro
+        let t1 = t0 + Duration::from_secs(700);
+        assert_eq!(v.suivre(false, t1), None);
+        assert_eq!(v.suivre(true, t1 + Duration::from_secs(30)), None, "montrée avant la minute : pas de veille");
+        assert_eq!(v.suivre(false, t1 + Duration::from_secs(40)), None);
+        assert_eq!(v.suivre(false, t1 + Duration::from_secs(99)), None);
+        assert_eq!(v.suivre(false, t1 + Duration::from_secs(100)), Some(true));
+    }
+
+    /// Audit du 06/12 : seul l'arrêt du processus principal de WebView2 fait relancer Mindset
+    #[test]
+    fn relance_seulement_si_webview2_est_arrete() {
+        let relances: Vec<&str> =
+            (0..12).map(webview2::nom_incident).filter(|n| webview2::mindset_a_relancer(n)).collect();
+        assert_eq!(relances, ["BrowserProcessExited"]);
     }
 }
