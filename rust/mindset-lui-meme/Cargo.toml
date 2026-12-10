@@ -15,7 +15,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # La bibliothèque commune de la suite : versions, chemins comme .NET, signature, lecture « à la PowerShell »
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Les règles écrites en expressions de .NET (-match, -replace) : Get-RaisonEchecMaj, ConvertTo-EntreeMaj
 regex = "=1.13.1"
 

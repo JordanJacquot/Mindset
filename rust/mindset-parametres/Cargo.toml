@@ -11,7 +11,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # Les thèmes intégrés, la lecture des packs et la traduction des couleurs (themes), les lectures « à la PowerShell »
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock) et que le reste du dépôt.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # L'import d'un thème de la suite (.zip) : la même version et les mêmes options que suite-commun (rien de nouveau)
 zip = { version = "=9.1.2", default-features = false, features = ["deflate"] }
 

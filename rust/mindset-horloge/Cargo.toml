@@ -15,7 +15,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # La lecture des fichiers comme .NET (marque d'encodage), le vrai et le texte « à la PowerShell »
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Le seul module qui parle à Windows (src\windows) : l'icône près de l'horloge (Shell_NotifyIconW), sa fenêtre de
 # messages jamais montrée, son menu, ses bulles. La même version que la suite.

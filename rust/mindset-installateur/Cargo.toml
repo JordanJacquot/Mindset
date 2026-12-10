@@ -21,7 +21,7 @@ test = false
 [dependencies]
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : une nouvelle version n'entre que par un changement relu.
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 windows-registry = "=0.6.1"
 
 [dependencies.windows]

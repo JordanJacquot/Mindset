@@ -16,7 +16,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # la PowerShell » des valeurs
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Le seul module qui parle à Windows (src\windows) : trouver la fenêtre d'une appli qui démarre (lecture seule). La
 # même version que la suite.

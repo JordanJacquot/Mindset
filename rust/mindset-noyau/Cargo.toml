@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 # Versions figées (« = ») : une nouvelle version n'entre que par un changement relu. Les mêmes que Nevermind.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # La bibliothèque commune de la suite (ce dépôt) : versions, chemins comme .NET, heure locale, lecture « à la
 # PowerShell » des valeurs (protocole_installateur::vrai_ps)
 suite-commun = { path = "../suite-commun" }

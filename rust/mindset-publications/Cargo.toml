@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 mindset-noyau = { path = "../mindset-noyau" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # La bibliothèque commune de la suite : la vérification des signatures (Test-Signature)
 suite-commun = { path = "../suite-commun" }
 # Les expressions de Get-NotesPage, Get-PreversionSansApi et Get-PublicationSansApi (déjà dans Cargo.lock, par Tauri)

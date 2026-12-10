@@ -20,7 +20,7 @@ essai = []
 # Les règles de la liste des applis en ligne (et la vérification des signatures), les mêmes que l'installateur
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : une nouvelle version n'entre que par un changement relu (les mêmes que l'Aide de Nevermind).
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 windows-registry = "=0.6.1"
 
 [dependencies.windows]

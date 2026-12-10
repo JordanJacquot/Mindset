@@ -11,7 +11,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # Test-VersionPlusRecente (le lancement caché selon cache_depuis)
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Le seul module qui parle à Windows (src\windows) : trouver la fenêtre d'une appli, l'accrocher dans un panneau de
 # la fenêtre de Mindset, la redimensionner, la rendre, le focus. La même version que le noyau et l'hôte.

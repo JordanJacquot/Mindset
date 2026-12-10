@@ -11,7 +11,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # La bibliothèque commune (signature des zips, version.json, chemins comme .NET, valeurs « à la PowerShell »)
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Lire un zip téléchargé (son dossier principal, son version.json, ses fichiers livrés) : la version de suite-commun
 zip = { version = "=9.1.2", default-features = false, features = ["deflate"] }
 

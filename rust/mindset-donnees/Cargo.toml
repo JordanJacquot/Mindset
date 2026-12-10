@@ -12,7 +12,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # les valeurs « à la PowerShell » (protocole_installateur::vrai_ps, texte_ps)
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Le seul module qui parle à Windows (src\windows) : la LECTURE de InstallLocation sous HKLM. La même version que la
 # suite.

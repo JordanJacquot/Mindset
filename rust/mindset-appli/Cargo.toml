@@ -43,7 +43,7 @@ mindset-horloge = { path = "../mindset-horloge" }
 # Le dossier WebView2 des applis Tauri et les options du navigateur (règle 7), la lecture des fichiers de pack (règle 6)
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : une nouvelle version n'entre que par un changement relu. Les mêmes que Nevermind et Mindcare.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Tauri sans ses options par défaut ; jamais « devtools » (règle 5 de regles-tauri.md). « custom-protocol » en dur :
 # sans lui, l'exe chercherait un serveur de développement.
 tauri = { version = "=2.12.5", default-features = false, features = ["wry", "compression", "common-controls-v6", "custom-protocol"] }

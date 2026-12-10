@@ -12,7 +12,7 @@ mindset-noyau = { path = "../mindset-noyau" }
 # PowerShell » des valeurs (etat.json des applis), les versions, version.json
 suite-commun = { path = "../suite-commun" }
 # Versions figées (« = ») : les mêmes que Nevermind (D:\Projets\Nevermind\rust\Cargo.lock).
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Le seul module qui parle à Windows (src\windows) : la boîte « choisir un dossier ». La même version que la suite.
 [target.'cfg(windows)'.dependencies.windows]
