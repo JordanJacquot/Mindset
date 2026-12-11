@@ -1516,7 +1516,7 @@ const MINIMUM_CAS: [(&str, usize); 14] = [
     ("programmes.json", 6),
     // (Mindset en Rust : lu seulement ici, pas par tester-installer.ps1, l'ancienne version PowerShell de l'installateur
     // ne connaissant pas ce dossier)
-    ("rust-mindset.json", 15),
+    ("rust-mindset.json", 17),
     // (audit du 08/11 : liens, comptes accentués, tailles ; lu seulement ici, comme rust-mindset.json)
     ("rust-securite.json", 21),
     // (désinstallation d'une appli nommée, sa tâche d'aide retirée avec elle ; lu seulement ici)

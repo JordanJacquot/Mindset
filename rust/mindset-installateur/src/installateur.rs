@@ -1095,7 +1095,7 @@ impl Installateur<'_> {
         self.sys.registre_creer(CLE_DESINSTALL)?;
         let valeurs = [
             ("DisplayName", ValeurRegistre::Texte("Mindset".into())),
-            ("DisplayVersion", ValeurRegistre::Texte(self.p.version.clone())),
+            ("DisplayVersion", ValeurRegistre::Texte(self.version_installee(&dest))),
             ("Publisher", ValeurRegistre::Texte("Jordan Jacquot".into())),
             ("InstallLocation", ValeurRegistre::Texte(dest.clone())),
             ("DisplayIcon", ValeurRegistre::Texte(format!("\"{exe}\",0"))),
@@ -1116,6 +1116,18 @@ impl Installateur<'_> {
         }
         self.ecrire_resultat(true, &dest);
         Ok(())
+    }
+
+    /// La version de Mindset installé dans `dest`, pour « Applications installées » et la réponse : lue dans le dossier
+    /// (son `version.json`, sinon la ligne `$AppVersion` de ses scripts), jamais prise telle quelle de la demande, que
+    /// tout programme du compte peut écrire (audit du 28/11). Illisible : celle de la demande seulement si elle a la
+    /// forme d'un numéro de version, sinon rien.
+    fn version_installee(&self, dest: &str) -> String {
+        let v = version_dossier(&self.sys.reel(dest));
+        if !v.is_empty() {
+            return v;
+        }
+        if forme_valide(&self.p.version) { self.p.version.clone() } else { String::new() }
     }
 
     /// Le dossier `src` (celui de Mindset.exe) est-il celui de Mindset ? Mindset en Rust (3.0 et après) : son
@@ -1193,12 +1205,9 @@ impl Installateur<'_> {
         .map_err(|e| e.to_string())?;
         // L'installateur qui tourne est resté dans l'ancien dossier, mis de côté : il est retiré
         self.retirer_ancien_installateur(&dest);
-        if !self.p.version.is_empty() {
-            let _ = self.sys.registre_ecrire(
-                CLE_DESINSTALL,
-                "DisplayVersion",
-                &ValeurRegistre::Texte(self.p.version.clone()),
-            );
+        let v = self.version_installee(&dest);
+        if !v.is_empty() {
+            let _ = self.sys.registre_ecrire(CLE_DESINSTALL, "DisplayVersion", &ValeurRegistre::Texte(v.clone()));
         }
         // (une installation d'avant le désinstalleur autonome passe à lui avec cette mise à jour)
         let commande = self.commande_desinstallation(&dest);
@@ -1208,7 +1217,6 @@ impl Installateur<'_> {
             let sid = self.p.sid.clone();
             let _ = self.enregistrer_taches_mindset(&dest, &sid);
         }
-        let v = self.p.version.clone();
         self.ecrire_resultat(true, &v);
         Ok(())
     }
