@@ -3,12 +3,55 @@ name: Tests
 on:
   push:
   pull_request:
+  # (lancement à la main : tout, comme avant, sauf si « complet » est décoché)
+  workflow_dispatch:
+    inputs:
+      complet:
+        description: "Tout tester (mode complet), pas seulement ce que le dernier commit touche"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+# Tests ciblés : à chaque envoi, seulement ce que les fichiers changés touchent (outils\tests-cibles.ps1 : la table
+# « étape -> chemins », les crates touchées et celles qui en dépendent). Toujours : vérifications du dépôt (syntaxe, tirets,
+# encodage), cargo fmt, cargo deny. Mode complet (tout, comme avant) : nouvelle branche, lancement à la main, Cargo.lock,
+# Cargo.toml du workspace, rust-toolchain.toml, deny.toml, .github, numéro de version (commit de outils\publier.ps1),
+# fichier livré dans le zip ; seulement là : construction de publication, zip, contre-épreuves, version suivante, banc
+# complet et mise à jour depuis 2.18 (le job « maj », exigé par outils\zip-rust-github.ps1 avant toute publication).
 jobs:
+  quoi:
+    name: "Quoi tester (fichiers changés depuis l'envoi d'avant)"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      complet: ${{ steps.quoi.outputs.complet }}
+      paquets: ${{ steps.quoi.outputs.paquets }}
+      etapes: ${{ steps.quoi.outputs.etapes }}
+    steps:
+      - name: Récupérer le dépôt (tout l'historique, pour comparer avec l'envoi d'avant)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: "Fichiers changés, crates touchées (et celles qui en dépendent), étapes à lancer"
+        id: quoi
+        env:
+          AVANT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          COMPLET_DEMANDE: ${{ inputs.complet }}
+        run: |
+          $avant = $env:AVANT
+          $complet = $false
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if ($env:COMPLET_DEMANDE -eq 'false') { $avant = "$env:GITHUB_SHA~1" } else { $complet = $true }
+          }
+          & ./outils/tests-cibles.ps1 -Avant $avant -Apres $env:GITHUB_SHA -Complet:$complet -Sortie $env:GITHUB_OUTPUT
+
   tests:
+    needs: quoi
     runs-on: windows-latest
     defaults:
       run:
@@ -18,6 +61,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Analyse du code (PSScriptAnalyzer, erreurs seulement)
+        if: contains(needs.quoi.outputs.etapes, ' analyse ')
         run: |
           $ErrorActionPreference = 'Stop'
           [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -38,55 +82,90 @@ jobs:
         run: .\outils\verifier.ps1
 
       - name: "Règles Tauri (docs/regles-tauri.md) : verifier-tauri.ps1 accepte un projet propre et refuse chaque projet cassé exprès sur sa règle (rien n'est construit)"
+        if: contains(needs.quoi.outputs.etapes, ' verifier-tauri ')
         run: .\outils\tester-verifier-tauri.ps1
 
       - name: Tests de sécurité (signature, installation des zips, dossiers acceptés)
+        if: contains(needs.quoi.outputs.etapes, ' securite ')
         run: .\outils\tester-securite.ps1
 
       - name: "Nevermind sous son nouveau nom et sous l'ancien (OptiGame) : version publiée, zip, installation, ouverte (faux PC, sans réseau)"
+        if: contains(needs.quoi.outputs.etapes, ' renommage ')
         run: .\outils\tester-renommage.ps1
 
       - name: "Fichiers de données jamais perdus (écriture sûre, fichier abîmé, copie .bak, réglage coupé qui reste coupé)"
+        if: contains(needs.quoi.outputs.etapes, ' donnees ')
         run: .\outils\tester-donnees.ps1
 
       - name: "Liste des applis en ligne : signature, numéro, taille, forme, entrées, liste gardée revérifiée, Get-Applis, publier-liste.ps1 (faux dépôt, faux git et gh ; contre-épreuve)"
+        if: contains(needs.quoi.outputs.etapes, ' liste ')
         run: .\outils\tester-liste.ps1
 
+      # (tester-desinstallation.ps1 construit le désinstalleur en Rust : Rust figé et cache de ses bibliothèques, clé à part)
+      - name: "Rust 1.99.1 pour le désinstalleur en Rust (rust/rust-toolchain.toml)"
+        if: contains(needs.quoi.outputs.etapes, ' desinstallation ')
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE) { rustup show; if ($LASTEXITCODE) { exit 1 } }
+
+      - name: "Cache Rust du désinstalleur (bibliothèques déjà construites)"
+        if: contains(needs.quoi.outputs.etapes, ' desinstallation ')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "rust -> target"
+          key: desinstalleur-essai
+
       - name: "Tests du désinstalleur (faux environnement, sans droits)"
+        if: contains(needs.quoi.outputs.etapes, ' desinstallation ')
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}\rust\target
         run: .\outils\tester-desinstallation.ps1
 
       - name: "Refus du mini-installateur administrateur (faux PC, sans droits)"
+        if: contains(needs.quoi.outputs.etapes, ' installer ')
         run: .\outils\tester-installer.ps1
 
       - name: "Mindset face à son mini-installateur : tâche SYSTEM, demande de Windows si elle ne répond pas, ancienne tâche remplacée (faux Windows, sans droits)"
+        if: contains(needs.quoi.outputs.etapes, ' mini-installateur ')
         run: .\outils\tester-mini-installateur.ps1
 
       - name: "Programmes trouvés par leur chemin, jamais par leur nom (vrais programmes d'essai, sans droits)"
+        if: contains(needs.quoi.outputs.etapes, ' processus ')
         run: .\outils\tester-processus.ps1
 
       - name: "Contrat d'une appli, vérifié avec l'appli témoin contre le vrai code de Mindset (apps.json, verrou, Mindset.exe, demandes, -Demarrage, accrochage, données, désinstalleur, version.json ; contre-épreuve)"
+        if: contains(needs.quoi.outputs.etapes, ' contrat ')
         run: .\outils\tester-contrat.ps1
 
       - name: "Nom de chaque appli dans la barre des tâches (faux menu Démarrer, fenêtre de test hors de l'écran)"
+        if: contains(needs.quoi.outputs.etapes, ' raccourcis ')
         run: .\outils\tester-raccourcis.ps1
 
       - name: "Démarrage des applis, mises à jour (et leur carte dans la console) et filet contre les plantages (faux PC, Mindset de test hors de l'écran)"
+        if: contains(needs.quoi.outputs.etapes, ' mises-a-jour ')
         run: .\outils\tester-mises-a-jour.ps1
 
       - name: "Retour de Mindset après une mise à jour, bulles près de l'horloge, message de mise à jour bloquée, appli gardée pendant une opération (faux PC, Mindset de test sans fenêtre)"
+        if: contains(needs.quoi.outputs.etapes, ' maj-demarrage ')
         run: .\outils\tester-maj-demarrage.ps1
 
       - name: "Journaux et restes (journal des plantages de Mindset.exe, thème réimporté jamais abîmé, fausses lignes du journal, ancien console-webview ; faux PC)"
+        if: contains(needs.quoi.outputs.etapes, ' journaux ')
         run: .\outils\tester-journaux.ps1
 
       - name: "Fenêtre dans l'écran (125 %, 150 %, 1366 x 768), Mindset caché sans processeur, dossier de travail libre, console 3D qui survit à un incident de WebView2 (écrans simulés, Mindset de test hors de l'écran)"
+        if: contains(needs.quoi.outputs.etapes, ' fenetre-console ')
         run: .\outils\tester-fenetre-console.ps1
 
       - name: "Mindset ouvert en administrateur par un Explorateur administrateur : une seule relance, jamais en boucle (faux Windows)"
+        if: contains(needs.quoi.outputs.etapes, ' bascule-admin ')
         run: .\outils\tester-bascule-admin.ps1
 
   # Le Rust de la suite (passage en Rust, étape 0) : rien de livré aux utilisateurs, seulement construit et vérifié.
+  # Ciblé : cargo test et clippy seulement sur les crates touchées et celles qui en dépendent (needs.quoi.outputs.paquets).
   rust:
+    needs: quoi
     runs-on: windows-latest
     defaults:
       run:
@@ -94,6 +173,8 @@ jobs:
         working-directory: rust
     env:
       CARGO_TERM_COLOR: never
+      COMPLET: ${{ needs.quoi.outputs.complet }}
+      PAQUETS: ${{ needs.quoi.outputs.paquets }}
     steps:
       # Les fichiers tels qu'ils sont dans git (les fichiers copiés dans le zip de Mindset en Rust sont comparés à ceux du
       # commit : leçon de Mindcare, publication du 04/11)
@@ -104,7 +185,8 @@ jobs:
       - name: Récupérer le dépôt
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          fetch-depth: 0   # (les tags : tester-zip-anciens.ps1 relit l'installateur de chaque version publiée)
+          # (les tags, en mode complet : tester-zip-anciens.ps1 relit l'installateur de chaque version publiée)
+          fetch-depth: ${{ needs.quoi.outputs.complet == 'true' && '0' || '1' }}
 
       - name: "Rust 1.99.1, la version figée par rust/rust-toolchain.toml (avec clippy et rustfmt)"
         run: |
@@ -113,20 +195,39 @@ jobs:
           rustc --version
           if ((rustc --version) -notmatch '^rustc 1\.99\.1 ') { Write-Host 'Mauvaise version de Rust.'; exit 1 }
 
+      # (une clé par mode : le mode complet construit aussi en release, le mode ciblé seulement en debug)
+      - name: "Cache Rust (bibliothèques déjà construites, une clé par mode)"
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "rust -> target"
+          key: ${{ needs.quoi.outputs.complet == 'true' && 'complet' || 'cible' }}
+
       - name: "Construction (bibliothèques figées par Cargo.lock)"
+        if: needs.quoi.outputs.complet == 'true'
         run: cargo build --locked --workspace
 
-      - name: "Tests Rust (cargo test)"
-        run: cargo test --locked --workspace
+      - name: "Tests Rust (cargo test : tout le workspace, ou les crates touchées et celles qui en dépendent)"
+        if: contains(needs.quoi.outputs.etapes, ' rust ')
+        run: |
+          $p = if ($env:COMPLET -eq 'true') { @('--workspace') } else { -split $env:PAQUETS }
+          Write-Host "cargo test --locked $p"
+          cargo test --locked @p
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: "Tests de suite-commun sans ses options (comme Mindcare : ni ring, ni zip, ni appel à Windows)"
+        if: contains(needs.quoi.outputs.etapes, ' suite-commun-seul ')
         run: cargo test --locked -p suite-commun --no-default-features
 
-      - name: "Clippy strict (aucun avertissement permis)"
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: "Clippy strict (aucun avertissement permis ; mêmes crates que les tests)"
+        if: contains(needs.quoi.outputs.etapes, ' rust ')
+        run: |
+          $p = if ($env:COMPLET -eq 'true') { @('--workspace') } else { -split $env:PAQUETS }
+          cargo clippy --locked @p --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit 1 }
 
       # La construction d'essai de Mindset (option cargo « essai » de mindset-appli, jamais livrée) : ses tests et clippy
       - name: "Tests et clippy de la construction d'essai de Mindset (cargo test et clippy -p mindset-appli --features essai)"
+        if: contains(needs.quoi.outputs.etapes, ' appli-essai ')
         run: |
           cargo test --locked -p mindset-appli --features essai
           if ($LASTEXITCODE) { exit 1 }
@@ -134,12 +235,14 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: "Règles Tauri de la suite sur Mindset (outils\\verifier-tauri.ps1 -Projet rust\\mindset-appli : configuration, capabilities, CSP, plugins, outils de développement, WebView2)"
+        if: contains(needs.quoi.outputs.etapes, ' tauri ')
         working-directory: .
         run: |
           & .\outils\verifier-tauri.ps1 -Projet rust\mindset-appli
           exit $LASTEXITCODE
 
       - name: "Aucun plugin de Tauri interdit (shell, fs, updater, single-instance, global-shortcut)"
+        if: contains(needs.quoi.outputs.etapes, ' plugins ')
         run: |
           # (le shell powershell de GitHub arrête tout à la première erreur : cargo écrit ses messages sur stderr)
           $ErrorActionPreference = 'Continue'
@@ -161,6 +264,7 @@ jobs:
       # job « Mise à jour depuis la version PowerShell » (2.18 -> 3.0 -> 3.0.1 sans rien perdre)
       # ------------------------------------------------------------------------------------------------------------
       - name: "Construction de publication et dossier de Mindset en Rust (outils\\construire-rust.ps1 : cargo build --release --locked, jamais l'option essai)"
+        if: needs.quoi.outputs.complet == 'true'
         working-directory: .
         run: |
           & .\outils\construire-rust.ps1 -Sortie (Join-Path $env:RUNNER_TEMP 'mindset-rust')
@@ -169,12 +273,14 @@ jobs:
       # (-Ci : entre deux publications, MindsetInstallateur.exe et le désinstalleur peuvent encore avoir la version de
       # Mindset.ps1 ; release.yml et outils\publier.ps1 -Rust, eux, exigent la même version partout)
       - name: "Mindset.zip en Rust et ses contrôles (outils\\zip-rust.ps1 : fichiers exacts, version.json, version.ps1, fiches de version, aucune construction d'essai, aucun runtime C à part)"
+        if: needs.quoi.outputs.complet == 'true'
         working-directory: .
         run: |
           & .\outils\zip-rust.ps1 -Dossier (Join-Path $env:RUNNER_TEMP 'mindset-rust\Mindset') -Zip (Join-Path $env:RUNNER_TEMP 'mindset-rust-zip\Mindset.zip') -Ci
           exit $LASTEXITCODE
 
       - name: "Contre-épreuve : un zip avec Mindset.ps1 en trop, un version.json faux, un version.ps1 faux, ou la construction d'essai, est refusé"
+        if: needs.quoi.outputs.complet == 'true'
         working-directory: .
         run: |
           $ErrorActionPreference = 'Stop'
@@ -203,6 +309,7 @@ jobs:
           exit 0
 
       - name: "Le zip 3.0 accepté par l'installateur de chaque Mindset publié en PowerShell (0.1.0 à 2.18.0 : Install-Paquet relu dans git) ; sans fichiers\\version.ps1, refusé de 2.11 à 2.14"
+        if: needs.quoi.outputs.complet == 'true'
         working-directory: .
         run: |
           & .\outils\tester-zip-anciens.ps1 -Zip (Join-Path $env:RUNNER_TEMP 'mindset-rust-zip\Mindset.zip')
@@ -211,6 +318,7 @@ jobs:
       # (la mise à jour 3.0 -> 3.0.1 se fait vers une vraie construction 3.0.1 : son Mindset.exe dit sa version dans son
       # journal et l'historique ; le numéro est écrit le temps de construire, puis remis comme dans git)
       - name: "La version suivante (numéro + 1), construite pareil, pour la mise à jour 3.0 -> 3.0.1"
+        if: needs.quoi.outputs.complet == 'true'
         working-directory: .
         run: |
           . .\outils\contenu-rust.ps1
@@ -223,6 +331,7 @@ jobs:
           exit 0
 
       - name: "Déposer les dossiers construits pour le job « Mise à jour depuis la version PowerShell »"
+        if: needs.quoi.outputs.complet == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mindset-rust-construit
@@ -253,6 +362,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: "Banc d'essai : PowerShell et Rust sur les mêmes zips, signatures et clés (100 % de réponses identiques)"
+        if: contains(needs.quoi.outputs.etapes, ' banc ')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -261,15 +371,21 @@ jobs:
           $d = Join-Path $env:RUNNER_TEMP 'mindset-publie'
           gh release download --repo JordanJacquot/Mindset --pattern 'Mindset.zip' --pattern 'Mindset.zip.sig' --dir $d
           if ($LASTEXITCODE) { exit 1 }
+          # (mode ciblé : banc-essai.exe n'est pas construit par une étape d'avant)
+          Push-Location rust; cargo build --locked -p banc-essai; $code = $LASTEXITCODE; Pop-Location
+          if ($code) { exit 1 }
           .\outils\banc-suite-commun.ps1 -Banc rust\target\debug\banc-essai.exe -ZipReel "$d\Mindset.zip" -SigReel "$d\Mindset.zip.sig"
 
   # LE test obligatoire avant de publier Mindset 3.0 (pas de version d'essai : 3.0 part chez tout le monde) : la mise à
   # jour depuis la version PowerShell publiée (2.18.0), faite par son propre installateur, puis 3.0 -> 3.0.1 par celui de
   # 3.0, sans rien perdre (outils\tester-maj-rust.ps1). Sur GitHub seulement : il installe Mindset pour de vrai dans la
-  # machine jetable. outils\zip-rust-github.ps1 (publier.ps1 -Rust) exige que ce job ait réussi pour le commit publié.
+  # machine jetable. outils\zip-rust-github.ps1 (publier.ps1 -Rust) exige que ce job ait réussi pour le commit publié :
+# il ne tourne qu'en mode complet, donc une publication n'a jamais lieu sans la suite complète au vert (le commit de
+# version de publier.ps1 change rust\Cargo.lock et Mindset.ps1 : mode complet d'office).
   maj:
     name: "Mise à jour depuis la version PowerShell (2.18.0 -> 3.0 -> 3.0.1, rien de perdu)"
-    needs: rust
+    needs: [quoi, rust]
+    if: needs.quoi.outputs.complet == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
