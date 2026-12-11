@@ -196,7 +196,9 @@ jobs:
           if ((rustc --version) -notmatch '^rustc 1\.99\.1 ') { Write-Host 'Mauvaise version de Rust.'; exit 1 }
 
       # (une clé par mode : le mode complet construit aussi en release, le mode ciblé seulement en debug)
+      # (seulement quand cargo construit quelque chose : un run sans crate touchée garderait sinon un cache vide sous la clé)
       - name: "Cache Rust (bibliothèques déjà construites, une clé par mode)"
+        if: contains(needs.quoi.outputs.etapes, ' rust ') || contains(needs.quoi.outputs.etapes, ' banc ')
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "rust -> target"
@@ -209,9 +211,10 @@ jobs:
       - name: "Tests Rust (cargo test : tout le workspace, ou les crates touchées et celles qui en dépendent)"
         if: contains(needs.quoi.outputs.etapes, ' rust ')
         run: |
+          # (un tableau passé tel quel, pas avec @ : Windows PowerShell 5.1 abîme « --workspace » quand il est éclaté)
           $p = if ($env:COMPLET -eq 'true') { @('--workspace') } else { -split $env:PAQUETS }
           Write-Host "cargo test --locked $p"
-          cargo test --locked @p
+          cargo test --locked $p
           if ($LASTEXITCODE) { exit 1 }
 
       - name: "Tests de suite-commun sans ses options (comme Mindcare : ni ring, ni zip, ni appel à Windows)"
@@ -221,8 +224,9 @@ jobs:
       - name: "Clippy strict (aucun avertissement permis ; mêmes crates que les tests)"
         if: contains(needs.quoi.outputs.etapes, ' rust ')
         run: |
+          # (un tableau passé tel quel, pas avec @ : Windows PowerShell 5.1 abîme « --workspace » quand il est éclaté)
           $p = if ($env:COMPLET -eq 'true') { @('--workspace') } else { -split $env:PAQUETS }
-          cargo clippy --locked @p --all-targets -- -D warnings
+          cargo clippy --locked $p --all-targets -- -D warnings
           if ($LASTEXITCODE) { exit 1 }
 
       # La construction d'essai de Mindset (option cargo « essai » de mindset-appli, jamais livrée) : ses tests et clippy
