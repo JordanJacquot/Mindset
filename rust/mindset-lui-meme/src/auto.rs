@@ -1,5 +1,6 @@
 //! Les mises à jour automatiques (mindset.ps1:338-555) : vérifiées toutes les 30 secondes. Une appli fermée est mise à
-//! jour dès que sa nouvelle version est connue ; une appli qui tourne quand personne ne touche au PC depuis 5 minutes ;
+//! jour dès que sa nouvelle version est connue ; une appli qui tourne quand personne ne touche au PC (clavier, souris
+//! ou manette) depuis 5 minutes ;
 //! Mindset lui-même quand il est caché, ou à l'écran quand personne ne touche au PC depuis 5 minutes. Même pendant un
 //! jeu (décision de Jordan du 07/11/2026), jamais pendant une autre installation, seulement par le mini-installateur. Une à la fois. Une version ratée est
 //! réessayée 15 minutes plus tard, 3 fois au plus par session.
@@ -15,8 +16,8 @@ use crate::{Echec, LuiMeme, historique};
 
 /// Les mises à jour automatiques ne passent pas plus souvent (`Invoke-MajAuto`).
 pub const PASSAGE_MS: u64 = 30_000;
-/// Personne au clavier ni à la souris depuis ce temps : une appli ouverte (ou Mindset à l'écran) peut être mise à
-/// jour.
+/// Personne au clavier, à la souris ni à la manette depuis ce temps : une appli ouverte (ou Mindset à l'écran) peut
+/// être mise à jour.
 pub const INACTIF_S: f64 = 300.0;
 
 /// Ce qu'une carte de l'accueil sait d'une appli pour sa mise à jour (`Get-EtatCarte`, la partie utile ici).
@@ -81,11 +82,15 @@ impl LuiMeme {
         }
         // Un jeu ouvert n'arrête plus rien (décision de Jordan du 07/11/2026 : « si tu as activé les mises à jour
         // automatiques, elles se font peu importe si tu as un jeu ouvert ou non »). Avant, le lanceur de League of
-        // Legends, ouvert des jours, bloquait tout. Seule reste l'attente de 5 minutes sans clavier ni souris pour une
-        // appli ouverte (ou Mindset à l'écran).
+        // Legends, ouvert des jours, bloquait tout. Seule reste l'attente de 5 minutes sans clavier, souris ni manette
+        // pour une appli ouverte (ou Mindset à l'écran).
         self.jeu = String::new();
         self.jeu_note = None;
-        let Ok(inactif) = pc.secondes_inactif() else { return };
+        let Ok(clavier) = pc.secondes_inactif() else { return };
+        // (choix de Jordan du 11/12 : la manette compte comme le clavier et la souris. Sans elle, quelqu'un qui joue à
+        // la manette était vu « absent » au bout de 5 minutes, et une appli ouverte, Nevermind et ses FPS par-dessus le
+        // jeu par exemple, pouvait être fermée et mise à jour en pleine partie)
+        let inactif = clavier.min(pc.secondes_manette());
         let vue = ctx.vue();
         let a_l_ecran = vue.visible && !vue.reduite;
         let mut attentes = std::collections::BTreeMap::new();
@@ -97,7 +102,7 @@ impl LuiMeme {
             if self.maj_auto_recente(ctx, &a.id, &e.version) {
                 continue;
             }
-            // (on s'en sert peut-être : après 5 minutes sans clavier ni souris, elle est fermée, mise à jour et
+            // (on s'en sert peut-être : après 5 minutes sans clavier, souris ni manette, elle est fermée, mise à jour et
             // relancée, comme Mindset lui-même ; sa page à l'écran ne compte plus, décision de Jordan du 30/10)
             if e.ouverte && inactif < INACTIF_S {
                 attentes.insert(a.id.clone(), "utilise".to_string());

@@ -1226,6 +1226,10 @@ fn contre_epreuve() {
 /// Un jeu ouvert n'arrête plus les mises à jour automatiques (décision de Jordan du 07/11/2026) : chaque cas du juge
 /// sans jeu, rejoué avec un jeu en plein écran, une manette utilisée ou un jeu ouvert, doit donner exactement la même
 /// chose que sans jeu (mêmes installations, mêmes attentes, même journal).
+///
+/// La manette, elle, compte comme le clavier et la souris depuis le choix de Jordan du 11/12/2026 : elle ne change
+/// rien quand quelqu'un est déjà au clavier (moins de 5 minutes), et les autres cas sont jugés par
+/// `scenarios::pas_de_mise_a_jour_pendant_que_la_manette_sert`.
 #[test]
 fn maj_auto_meme_pendant_un_jeu() {
     let l = juge("maj-auto");
@@ -1236,8 +1240,10 @@ fn maj_auto_meme_pendant_un_jeu() {
         "une manette utilisée il y a moins de 5 minutes",
         "un jeu ouvert (Jeu Essai)",
     ] {
+        let manette = jeu.contains("manette");
         let avec: Vec<Value> = l
             .iter()
+            .filter(|c| !manette || c["scenario"]["inactif"].as_f64().is_some_and(|s| s < 300.0))
             .map(|c| {
                 let mut c = c.clone();
                 c["scenario"]["jeu"] = json!(jeu);

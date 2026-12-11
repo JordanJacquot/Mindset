@@ -410,6 +410,46 @@ fn mise_a_jour_automatique_de_mindset_cache() {
     assert_eq!(b.essais()["mindset"].nombre, 2);
 }
 
+/// Choix de Jordan du 11/12 : la manette compte comme le clavier et la souris. Personne au clavier depuis 10 minutes,
+/// mais une manette qui a servi il y a 10 secondes : ni l'appli ouverte ni Mindset à l'écran ne sont mis à jour.
+#[test]
+fn pas_de_mise_a_jour_pendant_que_la_manette_sert() {
+    let (ctx, f) = essai::contexte("scenario-maj-manette");
+    let _m = Menage(f.racine.clone());
+    ctx.avancer(Duration::from_secs(3600));
+    publier(&ctx, "installations", partage::ADMIN, json!({ "tache": "systeme", "en_cours": 0 }));
+    ctx.definir_applis(vec![Appli { id: "nevermind".into(), nom: "Nevermind".into(), ..Default::default() }]);
+    publier(
+        &ctx,
+        "installations",
+        partage::INSTALLATIONS,
+        json!({ "nevermind": { "dossier": "x", "gere": true, "version": "1.0.0" } }),
+    );
+    publier(&ctx, "publications", partage::PUBLICATIONS, json!({ "nevermind": { "version": "2.0.0" } }));
+    publier(&ctx, "liste", partage::OUVERTES, json!({ "nevermind": true }));
+    ctx.definir_vue(Vue { visible: true, reduite: false, page: "accueil".into() });
+    let (mut b, pc) = bloc(&f);
+    b.poser_demarre();
+    b.poser_maj_prete(Some(mindset_lui_meme::MajPrete {
+        version: "3.1.0".into(),
+        zip: "z".into(),
+        sig: "s".into(),
+        notes: String::new(),
+    }));
+    pc.poser_inactif(Ok(600.0));
+    pc.poser_manette(10.0);
+    let e = tic(&ctx, &mut b);
+    assert!(signaux(&e, "installer").is_empty(), "l'appli ouverte n'est pas fermée en pleine partie");
+    assert!(signaux(&e, "admin-demande").is_empty(), "Mindset à l'écran attend aussi");
+    assert_eq!(b.attentes().get("nevermind").map(String::as_str), Some("utilise"));
+    assert_eq!(b.attentes().get("mindset").map(String::as_str), Some("veille"));
+    // La manette posée depuis plus de 5 minutes : l'appli est mise à jour
+    pc.poser_manette(400.0);
+    ctx.avancer(Duration::from_secs(31));
+    let e = tic(&ctx, &mut b);
+    assert_eq!(signaux(&e, "installer").len(), 1);
+}
+
 #[test]
 fn une_version_plus_recente_remplace_celle_qui_est_prete() {
     let (cle, zip, sig) = cle_d_essai();

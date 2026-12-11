@@ -60,7 +60,8 @@ pub trait PcLuiMeme: Send + Sync {
     fn relever_manette(&self);
     /// Depuis combien de secondes une manette a servi (très grand : jamais vue).
     fn secondes_manette(&self) -> f64;
-    /// Depuis combien de secondes personne ne touche au clavier ni à la souris.
+    /// Depuis combien de secondes personne ne touche au clavier ni à la souris (la manette est à part :
+    /// [`PcLuiMeme::secondes_manette`]).
     fn secondes_inactif(&self) -> Result<f64, String>;
     /// La description et le nom de produit d'un programme (`FileVersionInfo`), `None` s'ils ne sont pas lisibles.
     fn infos_programme(&self, chemin: &str) -> (Option<String>, Option<String>);
