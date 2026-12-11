@@ -169,3 +169,5 @@ Write-Host "Étapes : $(if ($aLancer.Count) { $aLancer -join ', ' } else { 'aucu
 if ($env:GITHUB_STEP_SUMMARY) {
     [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "**Mode $(if ($estComplet) { 'complet' } else { 'ciblé' })** : $raison`n`nCrates : $(if ($liste.Count) { $liste -join ', ' } else { 'aucune' })`n`nÉtapes : $($aLancer -join ', ')`n")
 }
+# (le code de sortie du dernier git, par exemple « introuvable », ne doit pas devenir celui de l'étape)
+exit 0
