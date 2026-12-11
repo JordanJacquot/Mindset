@@ -410,6 +410,57 @@ fn mise_a_jour_automatique_de_mindset_cache() {
     assert_eq!(b.essais()["mindset"].nombre, 2);
 }
 
+/// Choix de Jordan du 11/12 : la nouvelle version (3.2.0) ne démarrait pas, le mini-installateur a remis la 3.1.0 et
+/// noté `MajRatee`. Au démarrage, la 3.1.0 le dit une fois (journal et bandeau), ne retélécharge pas la 3.2.0, mais
+/// prendra la 3.2.1.
+#[test]
+fn retour_a_l_ancienne_version_dit_une_fois_et_pas_retelechargee() {
+    let (mut ctx, f) = essai::contexte("scenario-maj-ratee");
+    let _m = Menage(f.racine.clone());
+    ctx.version = "3.1.0".into();
+    publier(&ctx, "installations", partage::ADMIN, json!({ "tache": "systeme", "en_cours": 0 }));
+    f.installateur.poser_valeur("MajRatee", "3.2.0");
+    let (mut b, _pc) = bloc(&f);
+    demarrer(&ctx, &mut b);
+    let bd = b.bandeau().clone();
+    assert!(bd.visible && !bd.bouton_maj && bd.bouton_fermer == "OK");
+    assert_eq!(bd.titre, "Mindset 3.2.0 n'a pas pu démarrer");
+    assert!(bd.texte.contains("ta version d'avant (3.1.0)"), "{}", bd.texte);
+    let ligne = "Mindset 3.2.0 ne démarrait pas : le mini-installateur a remis la version 3.1.0 toute seule";
+    assert_eq!(f.donnees.lignes().iter().filter(|l| *l == ligne).count(), 1);
+    // La 3.2.0 publiée : pas retéléchargée (aucune question au réseau)
+    let publication = |v: &str| {
+        json!({ "mindset": { "version": v,
+            "url_zip": format!("https://github.com/JordanJacquot/Mindset/releases/download/v{v}/Mindset.zip"),
+            "url_sig": format!("https://github.com/JordanJacquot/Mindset/releases/download/v{v}/Mindset.zip.sig"),
+            "notes": "", "essai": false } })
+    };
+    publier(&ctx, "publications", partage::PUBLICATIONS, publication("3.2.0"));
+    signal(&ctx, &mut b, "verifier-mindset", json!({}));
+    assert!(f.reseau.demandes().is_empty(), "la version qui ne démarrait pas n'est pas retéléchargée");
+    assert!(b.maj_prete().is_none());
+    // La 3.2.1 : téléchargée (ici, le réseau ne répond pas : la question est posée)
+    publier(&ctx, "publications", partage::PUBLICATIONS, publication("3.2.1"));
+    signal(&ctx, &mut b, "verifier-mindset", json!({}));
+    assert!(
+        f.reseau.demandes().iter().any(|d| d.adresse.contains("v3.2.1/Mindset.zip")),
+        "la version suivante est prise"
+    );
+    // Le démarrage suivant ne le redit pas
+    let reglages = f.donnees.reglages();
+    let (mut ctx2, f2) = essai::contexte("scenario-maj-ratee-apres");
+    let _m2 = Menage(f2.racine.clone());
+    ctx2.version = "3.1.0".into();
+    for (k, v) in &reglages {
+        ctx2.ecrire_reglage(k, v.clone());
+    }
+    f2.installateur.poser_valeur("MajRatee", "3.2.0");
+    let (mut b2, _) = bloc(&f2);
+    demarrer(&ctx2, &mut b2);
+    assert_ne!(b2.bandeau().titre, "Mindset 3.2.0 n'a pas pu démarrer", "dit une seule fois");
+    assert!(!f2.donnees.lignes().iter().any(|l| l.contains("ne démarrait pas")));
+}
+
 /// Choix de Jordan du 11/12 : la manette compte comme le clavier et la souris. Personne au clavier depuis 10 minutes,
 /// mais une manette qui a servi il y a 10 secondes : ni l'appli ouverte ni Mindset à l'écran ne sont mis à jour.
 #[test]

@@ -280,6 +280,13 @@ function Wait-Jusque([scriptblock]$Condition, [int]$Secondes = 60) {
     while ((Get-Date) -lt $limite) { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 500 }
     [bool](& $Condition)
 }
+# Le Mindset de ces essais est la version PowerShell : il n'écrit pas la marque de démarrage (demarrage-ok.txt) que
+# MindsetInstallateur.exe attend après une mise à jour avant d'effacer l'ancienne version (sans elle, il remet l'ancienne
+# au bout de 120 secondes). L'essai l'écrit à sa place, jusqu'à ce que l'ancien dossier soit retiré.
+function Wait-DemarrageSimule([string]$Donnees, [int]$Secondes = 150) {
+    $marque = Join-Path $Donnees 'demarrage-ok.txt'
+    Wait-Jusque { try { Write-Utf8 $marque $VersionMaj } catch {}; -not @(Get-ChildItem -LiteralPath $ProgrammesC -Directory -Force | Where-Object { $_.Name -like 'Mindset.*' }).Count } $Secondes
+}
 
 # Signature avec la clé de TEST (jamais la vraie : elle ne quitte pas le PC de Jordan)
 function New-Signature([string]$Fichier) {
@@ -657,6 +664,8 @@ function Test-Cas4 {
     Test-Cas "mise à jour installée ($VersionMaj)" { $fini -and (Get-Valeur 'Resultat' | ConvertFrom-Json).ok -and (Get-VersionInstallee $MindsetC) -eq $VersionMaj }
     $vus = @{}
     $lance = Wait-Jusque { foreach ($p in @(Get-ProgrammesDans $MindsetC | Where-Object { $_.Chemin -like '*\Mindset.exe' })) { $vus[$p.Id] = $p }; $vus.Count -gt 0 } 90
+    $garde = Wait-DemarrageSimule $ra.Donnees
+    Test-Cas 'Mindset a démarré (marque écrite par l''essai) : l''ancienne version est effacée, pas de retour en arrière' { $garde -and -not (Get-Valeur 'MajRatee') -and (Get-VersionInstallee $MindsetC) -eq $VersionMaj }
     # 60 secondes d'observation : une boucle relancerait Mindset sans fin
     $fin = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $fin) { foreach ($p in @(Get-ProgrammesDans $MindsetC | Where-Object { $_.Chemin -like '*\Mindset.exe' })) { $vus[$p.Id] = $p }; Start-Sleep -Milliseconds 500 }
@@ -1045,12 +1054,13 @@ function Test-Cas14 {
     # Une mise à jour de Mindset faite par MindsetInstallateur.exe lui-même (il remplace le dossier d'où il tourne)
     $s = Invoke-Client $e @{ Mode = 'maj'; Modules = $modules; DataDir = $e.Donnees; Version = $VersionMaj; Copier = @((Join-Path $Paquets 'mindset.zip'), (Join-Path $Paquets 'mindset.zip.sig')) }
     $fini = Wait-Jusque { $v = Get-Valeur 'Resultat'; $v -and $s.Demande -and $v -match $s.Demande } 180
+    $null = Wait-DemarrageSimule $e.Donnees
     $restes = @(Get-ChildItem -LiteralPath $ProgrammesC -Directory -Force | Where-Object { $_.Name -like 'Mindset.*' })
     foreach ($x in $restes) { Write-Host "         | à côté de Mindset : $($x.Name) [$(@(Get-ChildItem -LiteralPath $x.FullName -Recurse -File -Force | ForEach-Object { $_.Name }) -join ', ')]" -ForegroundColor DarkGray }
     Test-Cas 'mise à jour de Mindset par MindsetInstallateur.exe (qui tourne depuis le dossier remplacé) : réussie, exe et tâches en place' {
         $fini -and (Get-Valeur 'Resultat' | ConvertFrom-Json).ok -and (Get-VersionInstallee $MindsetC) -eq $VersionMaj -and (Test-Path -LiteralPath $ExeC) -and (Test-TacheSysteme $e.Sid $demande $ExeC)
     }
-    Test-Cas 'à côté de Mindset, plus rien de l''ancien dossier (l''exe qui tournait en est sorti, effacé au prochain démarrage de Windows)' { $restes.Count -eq 0 }
+    Test-Cas 'à côté de Mindset, plus rien de l''ancien dossier (l''exe qui tournait en est sorti, effacé au prochain démarrage de Windows)' { $restes.Count -eq 0 -and -not (Get-Valeur 'MajRatee') }
 }
 
 # =====================================================================================================================

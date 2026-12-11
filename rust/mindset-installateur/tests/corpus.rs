@@ -47,6 +47,9 @@ struct Contexte {
     /// Des programmes en SYSTEM (la partie administrateur d'une appli, lancée par sa tâche) : dans le dossier de
     /// l'appli, dans celui mis de côté par une mise à jour d'avant, et ailleurs
     aide_systeme: bool,
+    /// Le premier démarrage de la nouvelle version de Mindset après sa mise à jour (`demarrage_mindset`) : vide, elle
+    /// démarre et écrit sa marque (sa version) ; « jamais » : elle ne démarre pas ; une version : elle écrit celle-là
+    demarrage_mindset: String,
 }
 
 struct FauxPc {
@@ -75,6 +78,33 @@ impl FauxPc {
     }
     fn pm(&self) -> String {
         format!(r"{}\ProgramFiles\Mindset", self.tmp)
+    }
+    /// Mindset relancé (par sa tâche de démarrage ou par l'Explorateur) : juste après une mise à jour (l'ancienne
+    /// version attend à côté, `Mindset.ancien-xxxx`), la nouvelle démarre et écrit sa marque dans son dossier de
+    /// données, comme Mindset.exe une fois sa fenêtre créée ; sauf si le cas dit qu'elle ne démarre pas.
+    fn demarrer_mindset(&self) {
+        for (programmes, donnees) in [
+            (self.pm(), format!(r"{}\Profils\{SID}\{}", self.tmp, suite_commun::chemins::DONNEES_PROFIL)),
+            (
+                format!(r"{}\disque\Mindset\Programmes", self.tmp),
+                format!(r"{}\disque\Mindset\Donnees\Mindset", self.tmp),
+            ),
+        ] {
+            let ancien = std::fs::read_dir(&programmes)
+                .map(|l| l.flatten().any(|e| e.file_name().to_string_lossy().starts_with("Mindset.ancien-")))
+                .unwrap_or(false);
+            if !ancien {
+                continue;
+            }
+            let version = match self.ctx.demarrage_mindset.as_str() {
+                "" => version_installee(&format!(r"{programmes}\Mindset")),
+                "jamais" => return,
+                autre => autre.to_string(),
+            };
+            let marque = format!(r"{donnees}\{}", suite_commun::protocole_installateur::FICHIER_DEMARRAGE);
+            ecrire(&marque, version.as_bytes());
+            self.noter(&format!("MINDSET démarré, marque écrite : {version}"));
+        }
     }
 }
 
@@ -353,7 +383,11 @@ impl Systeme for FauxPc {
     }
     fn lancer_tache(&mut self, chemin: &str) -> i32 {
         self.noter(&format!("ACTION lancement schtasks /Run /TN {chemin}"));
-        i32::from(self.ctx.demarrage_ko && chemin.contains("(démarrage)"))
+        let refus = self.ctx.demarrage_ko && chemin.contains("(démarrage)");
+        if chemin.contains("(démarrage)") && !refus {
+            self.demarrer_mindset();
+        }
+        i32::from(refus)
     }
 
     fn pid(&self) -> u32 {
@@ -411,6 +445,7 @@ impl Systeme for FauxPc {
     fn pause(&mut self, _millisecondes: u64) {}
     fn lancer_par_explorateur(&mut self, programme: &str) {
         self.noter(&format!("ACTION lancement {}\\explorer.exe \"{programme}\"", self.windows));
+        self.demarrer_mindset();
     }
     fn fenetre(&mut self, _texte: &str, _titre: &str) {
         self.noter("ACTION fenêtre");
@@ -800,7 +835,7 @@ struct Resultat {
 
 const CHAMPS_ENTREE: [&str; 8] =
     ["lancement", "demande", "demande_texte", "demande_absente", "taille", "sid", "sans_resultat", "contexte"];
-const CHAMPS_CONTEXTE: [&str; 15] = [
+const CHAMPS_CONTEXTE: [&str; 16] = [
     "fichiers",
     "retirer",
     "copier",
@@ -816,6 +851,7 @@ const CHAMPS_CONTEXTE: [&str; 15] = [
     "aide_systeme",
     "liens",
     "tailles",
+    "demarrage_mindset",
 ];
 const CHAMPS_ATTENDU: [&str; 26] = [
     "reponse",
@@ -1032,6 +1068,7 @@ impl Banc {
             taches_accentuees: ctx.get("taches_accentuees").and_then(Value::as_bool).unwrap_or(false),
             modification_ko: texte(ctx.get("modification_ko").unwrap_or(&Value::Null)),
             aide_systeme: ctx.get("aide_systeme").and_then(Value::as_bool).unwrap_or(false),
+            demarrage_mindset: texte(ctx.get("demarrage_mindset").unwrap_or(&Value::Null)),
         };
         let recu = ctx.get("recu").map(texte).filter(|r| !r.is_empty());
 
@@ -1516,7 +1553,7 @@ const MINIMUM_CAS: [(&str, usize); 14] = [
     ("programmes.json", 6),
     // (Mindset en Rust : lu seulement ici, pas par tester-installer.ps1, l'ancienne version PowerShell de l'installateur
     // ne connaissant pas ce dossier)
-    ("rust-mindset.json", 17),
+    ("rust-mindset.json", 25),
     // (audit du 08/11 : liens, comptes accentués, tailles ; lu seulement ici, comme rust-mindset.json)
     ("rust-securite.json", 21),
     // (désinstallation d'une appli nommée, sa tâche d'aide retirée avec elle ; lu seulement ici)

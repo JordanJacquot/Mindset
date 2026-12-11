@@ -14,7 +14,7 @@ use mindset_noyau::{Contexte, Effet, Effets, Progres, partage, signaux};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use suite_commun::protocole_installateur::{texte_ps, vrai_ps};
+use suite_commun::protocole_installateur::{VALEUR_MAJ_RATEE, texte_ps, vrai_ps};
 
 use crate::regles::champ_ps;
 use crate::{Demande, LuiMeme, MajPrete, historique, installation};
@@ -69,6 +69,20 @@ fn ecrire_entier(f: &Path, o: &[u8], ecrire: impl Fn(&Path, &[u8]) -> std::io::R
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
+}
+
+/// La version en dessous de laquelle (et à laquelle) rien n'est téléchargé : celle de ce Mindset, ou celle déjà prête
+/// si elle est plus récente, ou celle qui ne démarrait pas et que le mini-installateur a retirée (`MajRatee`, choix
+/// de Jordan du 11/12) : Mindset ne la retélécharge pas en boucle, il attend la suivante.
+pub fn version_deja(version: &str, prete: Option<&str>, ratee: &str) -> String {
+    let mut deja = match prete {
+        Some(p) if suite_commun::version::plus_recente(p, version) => p.to_string(),
+        _ => version.to_string(),
+    };
+    if suite_commun::version::forme_valide(ratee) && suite_commun::version::plus_recente(ratee, &deja) {
+        deja = ratee.to_string();
+    }
+    deja
 }
 
 /// Ce que fait le travail de fond de `Start-VerifMajMindset` : rend `{ AJour }` ou `{ Version, Zip, Sig, Notes }`.
@@ -147,10 +161,8 @@ impl LuiMeme {
         }
         self.attente_publication = None;
         self.publication_vue = Some(p.clone());
-        let deja = match &self.maj_prete {
-            Some(m) if suite_commun::version::plus_recente(&m.version, &ctx.version) => m.version.clone(),
-            _ => ctx.version.clone(),
-        };
+        let prete = self.maj_prete.as_ref().map(|m| m.version.as_str());
+        let deja = version_deja(&ctx.version, prete, &ctx.installateur().valeur(VALEUR_MAJ_RATEE));
         let progres = Arc::clone(self.progres.get_or_insert_with(|| Arc::new(ProgresMindset::default())));
         let reseau = ctx.reseau();
         let cles = ctx.dossiers.fichiers.join("cles-publiques");
@@ -399,6 +411,36 @@ impl LuiMeme {
     /// `Show-ResultatMajMindset` : au démarrage, le résultat de la mise à jour (et ce qu'une désinstallation a
     /// laissé).
     pub fn resultat_maj(&mut self, ctx: &Contexte) {
+        self.resultat_maj_lu(ctx);
+        self.retour_arriere_vu(ctx);
+    }
+
+    /// Le mini-installateur a remis l'ancienne version de Mindset parce que la nouvelle ne démarrait pas (choix de
+    /// Jordan du 11/12) : dit une fois, au journal et dans le bandeau.
+    fn retour_arriere_vu(&mut self, ctx: &Contexte) {
+        let ratee = ctx.installateur().valeur(VALEUR_MAJ_RATEE);
+        if !suite_commun::version::forme_valide(&ratee)
+            || !suite_commun::version::plus_recente(&ratee, &ctx.version)
+            || ctx.reglage_texte("MajRateeVue", "") == ratee
+        {
+            return;
+        }
+        ctx.ecrire_reglage("MajRateeVue", Value::String(ratee.clone()));
+        ctx.journal(&format!(
+            "Mindset {ratee} ne démarrait pas : le mini-installateur a remis la version {} toute seule",
+            ctx.version
+        ));
+        self.bandeau.titre = format!("Mindset {ratee} n'a pas pu démarrer");
+        self.bandeau.texte = format!(
+            "Mindset a remis tout seul ta version d'avant ({}). Il prendra la prochaine version dès qu'elle sortira.",
+            ctx.version
+        );
+        self.bandeau.bouton_maj = false;
+        self.bandeau.bouton_fermer = "OK";
+        self.bandeau.visible = true;
+    }
+
+    fn resultat_maj_lu(&mut self, ctx: &Contexte) {
         historique::resoudre_mindset(ctx);
         ctx.ecrire_reglage("MajMindsetVisible", Value::Bool(false));
         self.restes_desinstallation(ctx);
@@ -471,6 +513,18 @@ impl LuiMeme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Choix de Jordan du 11/12 : la version qui ne démarrait pas n'est plus téléchargée, la suivante oui
+    #[test]
+    fn version_qui_ne_demarrait_pas_sautee() {
+        assert_eq!(version_deja("3.1.0", None, ""), "3.1.0");
+        assert_eq!(version_deja("3.1.0", None, "3.2.0"), "3.2.0");
+        assert_eq!(version_deja("3.1.0", Some("3.1.5"), "3.2.0"), "3.2.0");
+        assert_eq!(version_deja("3.1.0", Some("3.3.0"), "3.2.0"), "3.3.0");
+        assert_eq!(version_deja("3.3.0", None, "3.2.0"), "3.3.0", "une ratée plus ancienne ne compte plus");
+        assert_eq!(version_deja("3.1.0", None, "pas une version"), "3.1.0");
+        assert_eq!(version_deja("3.1.0", Some("3.0.0"), ""), "3.1.0");
+    }
 
     /// Audit du 06/12 : disque plein pendant l'écriture du zip de Mindset, le fichier à moitié écrit est effacé, et
     /// rien n'est jamais écrit à moitié sous le vrai nom

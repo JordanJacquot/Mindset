@@ -36,6 +36,14 @@ pub const FICHIER_DEMANDE: &str = "installation.demande";
 /// Au plus 16 Ko : au-delà, la demande est ignorée.
 pub const TAILLE_MAX_DEMANDE: u64 = 16 * 1024;
 
+/// Le fichier que Mindset écrit (sa version) dans son dossier de données une fois démarré correctement, sa fenêtre
+/// créée : après une mise à jour de Mindset, le mini-installateur l'attend avant d'effacer l'ancienne version (choix
+/// de Jordan du 11/12/2026).
+pub const FICHIER_DEMARRAGE: &str = "demarrage-ok.txt";
+/// La version de Mindset qui ne démarrait pas, remplacée par l'ancienne (sous `CLE_INSTALLATION`) : Mindset ne la
+/// retélécharge pas, il attend la suivante.
+pub const VALEUR_MAJ_RATEE: &str = "MajRatee";
+
 /// Les actions qu'une demande peut porter (les autres sont refusées : « Demande refusée. »).
 pub const ACTIONS_PAR_TACHE: [&str; 4] = ["appli", "mindset-maj", "supprimer", "taches"];
 /// Les champs texte repris d'une demande (tout autre champ est ignoré, comme `Sid` ou `Resultat`). `Liste` (Mindset

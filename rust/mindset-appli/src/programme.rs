@@ -75,6 +75,23 @@ const VEILLE_APRES: Duration = Duration::from_secs(60);
 /// une relance en 10 minutes, jamais en boucle.
 const RELANCE_INCIDENT_APRES: Duration = Duration::from_secs(600);
 
+/// La marque de démarrage (sa version, dans le dossier de données) est écrite quand la fenêtre existe et que Mindset
+/// tourne depuis ce temps : après une mise à jour, le mini-installateur l'attend avant d'effacer l'ancienne version,
+/// et remet l'ancienne s'il ne la voit pas (choix de Jordan du 11/12).
+const MARQUE_APRES: Duration = Duration::from_secs(3);
+
+/// La marque de démarrage est-elle à écrire maintenant ? Une seule fois, la fenêtre créée, après [`MARQUE_APRES`].
+fn marque_due(deja_ecrite: bool, fenetre: bool, depuis: Duration) -> bool {
+    !deja_ecrite && fenetre && depuis >= MARQUE_APRES
+}
+
+/// Écrit la marque de démarrage : la version de ce Mindset (le fichier est réécrit à chaque démarrage, sa date dit
+/// au mini-installateur qu'elle est neuve).
+fn ecrire_marque(donnees: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(donnees)?;
+    std::fs::write(donnees.join(suite_commun::protocole_installateur::FICHIER_DEMARRAGE), VERSION)
+}
+
 /// Le processus principal de WebView2 s'est arrêté (levé par le gestionnaire d'incidents, lu au pas suivant du fil
 /// de la fenêtre) : la vue est fermée pour de bon, seule une relance de Mindset rend une page.
 static NAVIGATEUR_ARRETE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -136,6 +153,8 @@ struct Etat {
     veille: Veille,
     /// Le lancement de ce Mindset (pas de relance après un incident de WebView2 dans les 10 premières minutes)
     debut: Instant,
+    /// La marque de démarrage est écrite (une fois par lancement)
+    marque_ecrite: bool,
     essai: bool,
     /// Les demandes faites au démarrage des blocs, avant que la fenêtre n'existe (la couleur de la barre de titre...)
     au_depart: Vec<Demande>,
@@ -331,6 +350,7 @@ Retélécharge Mindset et remplace tout le dossier.",
             relance_cachee: false,
             veille: Veille::default(),
             debut: Instant::now(),
+            marque_ecrite: false,
             essai,
             au_depart,
         })
@@ -617,6 +637,13 @@ impl Etat {
             }
             self.journal("Écran : WebView2 arrêté peu après le lancement, pas de relance (au plus une en 10 minutes)");
         }
+        // Démarré correctement (la fenêtre créée, le fil de la fenêtre qui tourne) : la marque pour le mini-installateur
+        if marque_due(self.marque_ecrite, self.fenetre.is_some(), self.debut.elapsed()) {
+            self.marque_ecrite = true;
+            if let Err(e) = ecrire_marque(&self.donnees) {
+                self.journal(&format!("Marque de démarrage non écrite ({e})"));
+            }
+        }
         // La fenêtre a changé d'elle-même : la vue suit, la page se met en veille si personne ne la voit
         let Some(f) = self.fenetre.as_ref() else { return };
         let maintenant = (f.is_visible().unwrap_or(false), f.is_minimized().unwrap_or(false));
@@ -802,6 +829,23 @@ mod tests {
         assert_eq!(v.suivre(false, t1 + Duration::from_secs(40)), None);
         assert_eq!(v.suivre(false, t1 + Duration::from_secs(99)), None);
         assert_eq!(v.suivre(false, t1 + Duration::from_secs(100)), Some(true));
+    }
+
+    /// Choix de Jordan du 11/12 : la marque de démarrage, une seule fois, la fenêtre créée, après quelques secondes ;
+    /// elle dit la version de ce Mindset, là où le mini-installateur la cherche
+    #[test]
+    fn marque_de_demarrage() {
+        assert!(!marque_due(false, false, Duration::from_secs(60)), "pas sans fenêtre");
+        assert!(!marque_due(false, true, Duration::from_secs(1)), "pas dans les premières secondes");
+        assert!(marque_due(false, true, MARQUE_APRES));
+        assert!(!marque_due(true, true, Duration::from_secs(60)), "une seule fois");
+        let d = std::env::temp_dir().join(format!("mindset-marque-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        ecrire_marque(&d).unwrap();
+        let f = d.join(suite_commun::protocole_installateur::FICHIER_DEMARRAGE);
+        assert_eq!(f.file_name().unwrap(), "demarrage-ok.txt");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), VERSION);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Audit du 06/12 : seul l'arrêt du processus principal de WebView2 fait relancer Mindset

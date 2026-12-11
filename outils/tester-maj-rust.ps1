@@ -110,7 +110,7 @@ function Get-EmpreinteDossier([string]$D) {
 }
 
 # Le relevé du dossier des données de la suite : chemin relatif -> @{ Hash; Json (le texte de chaque champ ou élément) }
-$volatils = '^(Mindset\\(journal\.txt|etat\.json|[^\\]+\.demande|[^\\]+\.marque|maj-mindset\.json|telechargements\\.*|console-logos\\.*)|[^\\]+\\journal\.txt|[^\\]+\\etat\.json|WebView2-Tauri\\.*|WebView2\\(?!temoin-evermind\.txt$).*)$'
+$volatils = '^(Mindset\\(journal\.txt|etat\.json|demarrage-ok\.txt|[^\\]+\.demande|[^\\]+\.marque|maj-mindset\.json|telechargements\\.*|console-logos\\.*)|[^\\]+\\journal\.txt|[^\\]+\\etat\.json|WebView2-Tauri\\.*|WebView2\\(?!temoin-evermind\.txt$).*)$'
 function Get-Releve {
     $r = [ordered]@{}
     foreach ($f in @(Get-ChildItem -LiteralPath $SuiteDir -Recurse -File -Force | Sort-Object FullName)) {
@@ -194,7 +194,6 @@ function Test-ApresMaj([string]$Version, [string]$Id, $Avant, [hashtable]$Choisi
         if (($vus -join '|') -ne ($attendus -join '|')) { throw "vus : $($vus -join ', ')" }
         $true
     }
-    Test-Cas "$Version : rien de l'ancien dossier à côté (Mindset.ancien-*, Mindset.nouveau-*)" { -not @(Get-ChildItem -LiteralPath $ProgrammesC -Directory -Force | Where-Object { $_.Name -like 'Mindset.*' }).Count }
     Test-Cas "$Version : la tâche SYSTEM lance le nouveau MindsetInstallateur.exe pour ce compte, la tâche de démarrage le nouveau Mindset.exe -Demarrage, active" {
         $i = Get-InfoTache 'Mindset (installation)'; $d = Get-InfoTache 'Mindset (démarrage)'
         Write-Host "         | tâches : $($i.Commande) $($i.Arguments) ; $($d.Commande) $($d.Arguments) (active : $($d.Active))" -ForegroundColor DarkGray
@@ -212,6 +211,14 @@ function Test-ApresMaj([string]$Version, [string]$Id, $Avant, [hashtable]$Choisi
         Start-Process -FilePath (Join-Path $MindsetC 'Mindset.exe') -ArgumentList '-Demarrage' -WorkingDirectory $MindsetC -WindowStyle Hidden | Out-Null
     }
     Test-Cas "$Version : le nouveau Mindset.exe tourne (relancé après la mise à jour)" { Wait-Jusque { @(Get-ProgrammesDans $MindsetC | Where-Object { $_.Name -ieq 'Mindset.exe' }).Count } 30 }
+    # (depuis le 11/12, l'installateur garde l'ancienne version à côté jusqu'au premier démarrage de la nouvelle, sa
+    # marque demarrage-ok.txt écrite quelques secondes après sa fenêtre : seulement ensuite, plus rien à côté)
+    Test-Cas "$Version : rien de l'ancien dossier à côté une fois le nouveau Mindset démarré (Mindset.ancien-*, Mindset.nouveau-*)" {
+        Wait-Jusque { -not @(Get-ChildItem -LiteralPath $ProgrammesC -Directory -Force | Where-Object { $_.Name -like 'Mindset.*' }).Count } 150
+    }
+    Test-Cas "$Version : toujours la nouvelle version en place (pas de retour à l'ancienne), rien de noté comme raté" {
+        (Read-Json (Join-Path $MindsetC 'version.json')).version -eq $Version -and -not (Get-Valeur 'MajRatee')
+    }
     $journal = Join-Path $DataDir 'journal.txt'
     $vu = Wait-Jusque { (Test-Path -LiteralPath $journal) -and ([IO.File]::ReadAllText($journal, [Text.Encoding]::UTF8) -match "D$([char]0xE9)marrage Mindset $([regex]::Escape($Version)) \(Rust\)") } 60
     Start-Sleep -Seconds 20   # (le temps de lire le résultat et d'écrire ses fichiers)

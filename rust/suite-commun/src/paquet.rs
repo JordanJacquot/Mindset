@@ -356,8 +356,24 @@ pub fn installer(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
     installer_verifie(d)
 }
 
+/// Comme [`installer`], mais l'ancienne version mise de côté (`<destination>.ancien-xxxx`) n'est pas effacée : elle est
+/// rendue avec le dossier installé (`None` : il n'y en avait pas). Pour Mindset lui-même (choix de Jordan du 11/12) :
+/// elle reste tant que la nouvelle version n'a pas démarré une fois, et revient si la nouvelle ne démarre pas.
+pub fn installer_en_gardant_l_ancien(d: &Demande<'_>) -> Result<(PathBuf, Option<PathBuf>), Erreur> {
+    if !verifier_signature(d.zip, d.signature, d.cles) {
+        return Err(Erreur::Signature);
+    }
+    echanger(d, true)
+}
+
 /// La suite de [`installer`], une fois la signature vérifiée (à part pour les tests, qui n'ont pas de clé privée).
 fn installer_verifie(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
+    echanger(d, false).map(|(installe, _)| installe)
+}
+
+/// L'installation elle-même : préparée à côté, puis échangée avec la version en place. `garder` : l'ancienne version
+/// mise de côté n'est pas effacée, elle est rendue.
+fn echanger(d: &Demande<'_>, garder: bool) -> Result<(PathBuf, Option<PathBuf>), Erreur> {
     let dest_texte = d.destination.to_string_lossy();
     let destination = chemin_complet(Path::new(dest_texte.trim_end_matches('\\')))?;
     let dest_texte = destination.to_string_lossy().into_owned();
@@ -410,7 +426,7 @@ fn installer_verifie(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
             return Err(e);
         }
     };
-    let refuser = |e: Erreur| -> Result<PathBuf, Erreur> {
+    let refuser = |e: Erreur| -> Result<(PathBuf, Option<PathBuf>), Erreur> {
         supprimer_dossier(&tmp);
         Err(e)
     };
@@ -515,13 +531,16 @@ fn installer_verifie(d: &Demande<'_>) -> Result<PathBuf, Erreur> {
                 "La nouvelle version n'a pas pu être mise en place (fichiers bloqués) : réessaie dans un moment.",
             ));
         }
+        if garder {
+            return Ok((destination, Some(ancien)));
+        }
         supprimer_dossier(&ancien); // (sinon, nettoyé la prochaine fois)
     } else if !deplacer_avec_essais(&tmp, &destination) {
         return refuser(message_bloque(
             "L'appli n'a pas pu être mise en place (fichiers bloqués) : réessaie dans un moment.",
         ));
     }
-    Ok(destination)
+    Ok((destination, None))
 }
 
 #[cfg(test)]
@@ -614,6 +633,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dest.join("Appli.exe")).unwrap(), "nouvelle");
         assert_eq!(version_dossier(&dest).unwrap().0, "2.0.0");
         // La mise à jour suivante efface l'ancienne version mise de côté
+        let z = zip_de(&[("Appli/Appli.exe", "suivante"), ("Appli/version.json", &json("2.1.0"))]);
+        installer_verifie(&demande(&z, &dest)).unwrap();
+        let restes: Vec<_> = std::fs::read_dir(&d.0).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(restes, vec![std::ffi::OsString::from("Appli")]);
+    }
+
+    /// Choix de Jordan du 11/12 : pour Mindset, l'ancienne version mise de côté est gardée (et rendue) au lieu d'être
+    /// effacée ; la mise à jour suivante la nettoie comme un reste.
+    #[test]
+    fn ancienne_version_gardee_sur_demande() {
+        let d = Dossier::nouveau("garder");
+        let dest = d.0.join("Appli");
+        let z = zip_de(&[("Appli/Appli.exe", "ancienne"), ("Appli/version.json", &json("1.0.0"))]);
+        let (_, rien) = echanger(&demande(&z, &dest), true).unwrap();
+        assert_eq!(rien, None, "première installation : pas d'ancienne version");
+        let z = zip_de(&[("Appli/Appli.exe", "nouvelle"), ("Appli/version.json", &json("2.0.0"))]);
+        let (installe, ancien) = echanger(&demande(&z, &dest), true).unwrap();
+        let ancien = ancien.expect("l'ancienne version est rendue");
+        assert_eq!(installe, dest);
+        assert_eq!(std::fs::read_to_string(dest.join("Appli.exe")).unwrap(), "nouvelle");
+        assert_eq!(std::fs::read_to_string(ancien.join("Appli.exe")).unwrap(), "ancienne");
+        assert!(ancien.to_string_lossy().contains("Appli.ancien-"));
+        // Sans garder (les applis) : effacée tout de suite, comme avant ; et le reste d'avant part aussi
         let z = zip_de(&[("Appli/Appli.exe", "suivante"), ("Appli/version.json", &json("2.1.0"))]);
         installer_verifie(&demande(&z, &dest)).unwrap();
         let restes: Vec<_> = std::fs::read_dir(&d.0).unwrap().flatten().map(|e| e.file_name()).collect();

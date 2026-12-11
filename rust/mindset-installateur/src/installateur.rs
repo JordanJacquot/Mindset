@@ -28,8 +28,9 @@ use suite_commun::liste_en_ligne::{self, ListeAcceptee};
 use suite_commun::paquet;
 use suite_commun::protocole_installateur::{
     self as protocole, ACTIONS_PAR_TACHE, CHAMPS_TEXTE, CLE_INSTALLATION, CLE_MINDSET, CLE_VERSIONS, DOSSIER_TACHES,
-    TACHE_ANCIENNE, TACHE_DEMARRAGE, TACHE_INSTALLATION, VALEUR_LISTE, VALEUR_RECU, VALEUR_RESTES, VALEUR_RESULTAT,
-    champ, entier_ps, id_valable, lire_json, sid_valable, texte_ps, vrai_ps,
+    FICHIER_DEMARRAGE, TACHE_ANCIENNE, TACHE_DEMARRAGE, TACHE_INSTALLATION, VALEUR_LISTE, VALEUR_MAJ_RATEE,
+    VALEUR_RECU, VALEUR_RESTES, VALEUR_RESULTAT, champ, entier_ps, id_valable, lire_json, sid_valable, texte_ps,
+    vrai_ps,
 };
 use suite_commun::signature::verifier_signature;
 use suite_commun::version::{forme_valide, plus_recente};
@@ -69,6 +70,25 @@ struct Appli {
     dossiers_zip: Vec<String>,
     tache_aide: String,
     exe_aide: String,
+}
+
+/// Après une mise à jour de Mindset : la nouvelle version a ce temps pour démarrer (sa marque écrite), sinon
+/// l'ancienne revient. Large : un PC lent, l'antivirus qui examine le nouvel exe, WebView2 qui démarre à froid.
+pub const ATTENTE_DEMARRAGE_MS: u64 = 120_000;
+/// La marque est regardée à ce rythme (Mindset sur un PC rapide l'écrit en quelques secondes : la tâche
+/// d'installation, qui attend ici, est vite libre pour la demande que la nouvelle version envoie en démarrant).
+const PAS_ATTENTE_MS: u64 = 250;
+
+/// Ce qu'il faut pour suivre le premier démarrage de la nouvelle version de Mindset (choix de Jordan du 11/12).
+struct Garde {
+    /// Le dossier de Mindset (la nouvelle version)
+    dest: String,
+    /// L'ancienne version, mise de côté à côté (`Mindset.ancien-xxxx`) : l'installateur qui tourne en vient
+    ancien: String,
+    /// La version installée, celle que la marque doit dire
+    nouvelle: String,
+    /// La marque de démarrage, dans le dossier de données de l'utilisateur
+    marque: String,
 }
 
 /// La demande de Windows (sans `-Sid`), vue par l'ancienne tâche ou par la nouvelle : fin de la lecture.
@@ -1150,25 +1170,193 @@ impl Installateur<'_> {
     /// Action mindset-maj : on attend que Mindset soit fermé, on installe le zip signé (vérifié ici), puis on le
     /// relance sans les droits administrateur, dans tous les cas (la nouvelle version, ou l'ancienne si la mise à
     /// jour a échoué).
+    ///
+    /// Choix de Jordan du 11/12 : l'ancienne version, mise de côté (`Mindset.ancien-xxxx`), reste jusqu'à ce que la
+    /// nouvelle ait démarré une fois (sa fenêtre créée : elle écrit sa version dans [`FICHIER_DEMARRAGE`] de son
+    /// dossier de données). Si rien n'arrive en [`ATTENTE_DEMARRAGE_MS`], l'ancienne est remise en place, notée au
+    /// journal et dans [`VALEUR_MAJ_RATEE`] (Mindset ne retélécharge pas cette version), puis relancée.
     fn mindset_maj(&mut self) {
         let mut relance = joindre(&self.dossier_exe, "Mindset.exe");
-        let r = self.mindset_maj_travail(&mut relance);
-        if let Err(e) = r {
-            self.ecrire_resultat(false, &e);
+        let garde = match self.mindset_maj_travail(&mut relance) {
+            Ok(g) => g,
+            Err(e) => {
+                self.ecrire_resultat(false, &e);
+                None
+            }
+        };
+        // (la marque d'un démarrage d'avant : seule une marque écrite après la relance compte)
+        let avant = garde.as_ref().and_then(|g| self.lire_marque(&g.marque));
+        let lance = self.relancer_mindset(&relance);
+        if let Some(g) = garde {
+            self.suivre_demarrage(g, avant, lance, &relance);
         }
-        // Relancé par sa tâche de démarrage (sous le compte de l'utilisateur, sans droits) ; par la tâche SYSTEM,
-        // jamais autrement (lancé d'ici, il tournerait en SYSTEM). En lancement direct, par l'Explorateur si besoin.
+    }
+
+    /// Relancé par sa tâche de démarrage (sous le compte de l'utilisateur, sans droits) ; par la tâche SYSTEM, jamais
+    /// autrement (lancé d'ici, il tournerait en SYSTEM). En lancement direct, par l'Explorateur si besoin. `false` :
+    /// la relance n'a pas pu être demandée.
+    fn relancer_mindset(&mut self, relance: &str) -> bool {
         let mut fait = false;
         if self.p.cache || self.par_tache {
             fait = self.sys.lancer_tache(&format!("{DOSSIER_TACHES}{TACHE_DEMARRAGE}")) == 0;
         }
         if !fait && !self.par_tache {
-            let p = chemin_complet(&relance).unwrap_or(relance);
+            let p = chemin_complet(relance).unwrap_or_else(|_| relance.to_string());
             self.sys.lancer_par_explorateur(&p);
+            fait = true;
+        }
+        fait
+    }
+
+    /// La marque de démarrage de Mindset (dans son dossier de données, que l'utilisateur peut changer) : sa version
+    /// et l'heure où elle a été écrite. Lue sans suivre de lien (ni sur elle, ni sur ses dossiers), 64 octets au plus,
+    /// et sans jamais se faire passer pour SYSTEM auprès de ce qui serait ouvert à sa place.
+    fn lire_marque(&self, chemin: &str) -> Option<(String, std::time::SystemTime)> {
+        use std::io::Read;
+        if !self.sans_lien(chemin).unwrap_or(false) {
+            return None;
+        }
+        let mut o = std::fs::OpenOptions::new();
+        o.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_FLAG_OPEN_REPARSE_POINT : un lien posé entre-temps est ouvert lui-même, pas ce qu'il vise ;
+            // SECURITY_IDENTIFICATION : un tube nommé ouvert à sa place ne peut pas agir au nom de SYSTEM
+            o.custom_flags(0x0020_0000).security_qos_flags(0x0001_0000);
+        }
+        let f = o.open(self.sys.reel(chemin)).ok()?;
+        let m = f.metadata().ok()?;
+        if !m.is_file() || lien(&m) || m.len() > 64 {
+            return None;
+        }
+        let quand = m.modified().ok()?;
+        let mut t = Vec::new();
+        f.take(65).read_to_end(&mut t).ok()?;
+        Some((texte_utf(&t).trim().to_string(), quand))
+    }
+
+    /// Après la relance : la nouvelle version a-t-elle démarré ? Oui : l'ancienne est effacée. Non (rien en
+    /// [`ATTENTE_DEMARRAGE_MS`]) : l'ancienne revient. Sans relance (sa tâche de démarrage refusée), rien ne peut être
+    /// jugé : l'ancienne est effacée, comme avant.
+    fn suivre_demarrage(
+        &mut self,
+        g: Garde,
+        avant: Option<(String, std::time::SystemTime)>,
+        lance: bool,
+        relance: &str,
+    ) {
+        if lance {
+            let mut attendu = 0;
+            loop {
+                if let Some((v, quand)) = self.lire_marque(&g.marque)
+                    && egal(&v, &g.nouvelle)
+                    && avant.as_ref().is_none_or(|(_, t)| *t != quand)
+                {
+                    self.sys.journal(&format!("Mindset {} a démarré : l'ancienne version est effacée", g.nouvelle));
+                    break;
+                }
+                if attendu >= ATTENTE_DEMARRAGE_MS {
+                    self.retour_arriere(&g, relance);
+                    return;
+                }
+                self.sys.pause(PAS_ATTENTE_MS);
+                attendu += PAS_ATTENTE_MS;
+            }
+        }
+        // L'installateur qui tourne est resté dans l'ancien dossier, mis de côté : il est retiré
+        self.retirer_ancien_installateur(&g.dest);
+    }
+
+    /// La nouvelle version de Mindset n'a pas démarré : elle est arrêtée (si elle est restée figée), l'ancienne revient
+    /// à sa place, « Applications installées » et les tâches suivent, puis l'ancienne est relancée. Si l'échange ne
+    /// peut pas se faire, la nouvelle version reste (rien n'est perdu : l'ancienne reste à côté, effacée à la
+    /// prochaine mise à jour).
+    fn retour_arriere(&mut self, g: &Garde, relance: &str) {
+        let ancienne = version_dossier(&self.sys.reel(&g.ancien));
+        self.sys.journal(&format!(
+            "Mindset {} n'a pas démarré en {} secondes : retour à la version {ancienne}",
+            g.nouvelle,
+            ATTENTE_DEMARRAGE_MS / 1000
+        ));
+        let _ = self.arreter_programmes("Mindset.exe", &g.dest);
+        let echec = format!("{}.echec-{}", g.dest, suffixe());
+        if !self.renommer_avec_essais(&g.dest, &echec) {
+            self.sys.journal("Retour impossible (fichiers de la nouvelle version bloqués) : elle reste en place");
+            return;
+        }
+        if !self.renommer_avec_essais(&g.ancien, &g.dest) {
+            // (jamais sans dossier Mindset : la nouvelle version revient)
+            let _ = self.renommer_avec_essais(&echec, &g.dest);
+            self.sys.journal("Retour impossible (ancienne version bloquée) : la nouvelle version reste en place");
+            return;
+        }
+        if self.supprimer_tout(&echec).is_err() {
+            self.effacer_au_redemarrage_tout(&echec);
+        }
+        let v = self.version_installee(&g.dest);
+        if !v.is_empty() {
+            let _ = self.sys.registre_ecrire(CLE_DESINSTALL, "DisplayVersion", &ValeurRegistre::Texte(v));
+        }
+        let commande = self.commande_desinstallation(&g.dest);
+        let _ = self.sys.registre_ecrire(CLE_DESINSTALL, "UninstallString", &ValeurRegistre::Texte(commande));
+        if !self.p.sid.is_empty() {
+            let sid = self.p.sid.clone();
+            let _ = self.enregistrer_taches_mindset(&g.dest, &sid);
+        }
+        if self.sys.registre_creer(CLE_INSTALLATION).is_ok() {
+            let _ = self.sys.registre_ecrire(
+                CLE_INSTALLATION,
+                VALEUR_MAJ_RATEE,
+                &ValeurRegistre::Texte(g.nouvelle.clone()),
+            );
+        }
+        self.ecrire_resultat(
+            false,
+            &format!(
+                "La version {} de Mindset ne démarrait pas : l'ancienne version a été remise toute seule.",
+                g.nouvelle
+            ),
+        );
+        self.relancer_mindset(relance);
+    }
+
+    /// Un renommage de dossier, réessayé quelques fois (l'antivirus peut tenir un fichier un instant).
+    fn renommer_avec_essais(&mut self, de: &str, vers: &str) -> bool {
+        for i in 0..6 {
+            if self.renommer(de, vers).is_ok() {
+                return true;
+            }
+            if i < 5 {
+                self.sys.pause(500);
+            }
+        }
+        false
+    }
+
+    /// Ce qui reste d'un dossier qui n'a pas pu être effacé : effacé au prochain démarrage de Windows (les fichiers
+    /// d'abord, puis les dossiers du plus profond au moins profond, l'ordre où Windows les efface).
+    fn effacer_au_redemarrage_tout(&mut self, dossier: &str) {
+        fn lister(d: &std::path::Path, texte: &str, r: &mut Vec<String>) {
+            if let Ok(l) = std::fs::read_dir(d) {
+                for e in l.flatten() {
+                    let t = joindre(texte, &e.file_name().to_string_lossy());
+                    if e.file_type().is_ok_and(|f| f.is_dir()) {
+                        lister(&e.path(), &t, r);
+                    }
+                    r.push(t);
+                }
+            }
+        }
+        let mut restes = Vec::new();
+        lister(&self.sys.reel(dossier), dossier, &mut restes);
+        restes.push(dossier.to_string());
+        for r in restes {
+            self.sys.effacer_au_redemarrage(&r);
         }
     }
 
-    fn mindset_maj_travail(&mut self, relance: &mut String) -> Res<()> {
+    fn mindset_maj_travail(&mut self, relance: &mut String) -> Res<Option<Garde>> {
         let destination = self.p.destination.clone();
         let dest = self.dossier_demande(&destination)?;
         if !egal(feuille(&dest), chemins::DOSSIER_MINDSET)
@@ -1190,7 +1378,7 @@ impl Installateur<'_> {
         // pour le réparer : Windows y remettra la nouvelle version au redémarrage)
         let sys: &dyn Systeme = &*self.sys;
         let au_redemarrage = |de: &std::path::Path, vers: &std::path::Path| sys.renommer_au_redemarrage(de, vers);
-        paquet::installer(&paquet::Demande {
+        let (_, ancien) = paquet::installer_en_gardant_l_ancien(&paquet::Demande {
             zip: &octets,
             signature: &sig,
             cles: &cles,
@@ -1203,9 +1391,21 @@ impl Installateur<'_> {
             renommer_au_redemarrage: Some(&au_redemarrage),
         })
         .map_err(|e| e.to_string())?;
-        // L'installateur qui tourne est resté dans l'ancien dossier, mis de côté : il est retiré
-        self.retirer_ancien_installateur(&dest);
         let v = self.version_installee(&dest);
+        // L'ancienne version reste à côté tant que la nouvelle n'a pas démarré (son dossier de données, où elle le
+        // dira, se trouve grâce à l'utilisateur) ; sinon elle est retirée tout de suite, comme avant, avec
+        // l'installateur qui tourne et qui y est resté
+        let marque = self.donnees_mindset(&dest, &self.p.sid.clone()).map(|d| joindre(&d, FICHIER_DEMARRAGE));
+        let garde = match (ancien, marque) {
+            (Some(a), Ok(marque)) if !v.is_empty() && sid_valable(&self.p.sid) => {
+                let nom = a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                Some(Garde { dest: dest.clone(), ancien: joindre(parent(&dest), &nom), nouvelle: v.clone(), marque })
+            }
+            _ => {
+                self.retirer_ancien_installateur(&dest);
+                None
+            }
+        };
         if !v.is_empty() {
             let _ = self.sys.registre_ecrire(CLE_DESINSTALL, "DisplayVersion", &ValeurRegistre::Texte(v.clone()));
         }
@@ -1218,7 +1418,7 @@ impl Installateur<'_> {
             let _ = self.enregistrer_taches_mindset(&dest, &sid);
         }
         self.ecrire_resultat(true, &v);
-        Ok(())
+        Ok(garde)
     }
 
     /// Action taches : les tâches planifiées de Mindset, sans réinstaller.
@@ -1379,27 +1579,8 @@ impl Installateur<'_> {
                 self.ecarter_exe(&exe, dossier);
             }
             let _ = self.supprimer_tout(&ancien);
-            if !self.existe(&ancien) {
-                continue;
-            }
-            // (les fichiers d'abord, puis les dossiers du plus profond au moins profond : Windows les efface dans
-            // cet ordre)
-            let mut restes = Vec::new();
-            fn lister(d: &std::path::Path, texte: &str, r: &mut Vec<String>) {
-                if let Ok(l) = std::fs::read_dir(d) {
-                    for e in l.flatten() {
-                        let t = joindre(texte, &e.file_name().to_string_lossy());
-                        if e.file_type().is_ok_and(|f| f.is_dir()) {
-                            lister(&e.path(), &t, r);
-                        }
-                        r.push(t);
-                    }
-                }
-            }
-            lister(&self.sys.reel(&ancien), &ancien, &mut restes);
-            restes.push(ancien);
-            for r in restes {
-                self.sys.effacer_au_redemarrage(&r);
+            if self.existe(&ancien) {
+                self.effacer_au_redemarrage_tout(&ancien);
             }
         }
     }
