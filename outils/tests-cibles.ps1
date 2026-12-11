@@ -171,3 +171,6 @@ if ($env:GITHUB_STEP_SUMMARY) {
 }
 # (le code de sortie du dernier git, par exemple « introuvable », ne doit pas devenir celui de l'étape)
 exit 0
+
+# Un git qui a échoué plus haut (commit d'avant introuvable) ne doit pas faire échouer l'étape : le choix est fait.
+exit 0
