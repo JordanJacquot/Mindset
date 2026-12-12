@@ -54,8 +54,14 @@ if ($Rust) {
         $ErrorActionPreference = 'Continue'   # (git : seule sa réponse compte)
         $tags = @(& git -C $racine tag --list 'v*' 2>$null | ForEach-Object { if ("$_" -match '^v(\d+(\.\d+){1,3})$') { [version]$Matches[1] } } | Sort-Object -Descending)
         $ErrorActionPreference = 'Stop'
-        $plusHaute = @(@($versionPs | Where-Object { $_ } | ForEach-Object { [version]$_ }) + $tags | Sort-Object -Descending)[0]
-        if ($plusHaute -and [version]$Version -le $plusHaute) { throw "Mindset en Rust doit avoir un numéro plus grand que la dernière version ($plusHaute)." }
+        # (12/12 : Mindset.ps1 peut déjà porter CE numéro, écrit et commité par une tentative arrêtée en route ; seul un
+        # numéro plus grand y bloque. Les tags, eux, doivent tous être plus petits.)
+        $psPlusHaute = $versionPs -and [version]$Version -lt [version]$versionPs
+        $tagPlusHaut = $tags.Count -and [version]$Version -le $tags[0]
+        if ($psPlusHaute -or $tagPlusHaut) {
+            $plusHaute = @(@($versionPs | Where-Object { $_ } | ForEach-Object { [version]$_ }) + $tags | Sort-Object -Descending)[0]
+            throw "Mindset en Rust doit avoir un numéro plus grand que la dernière version ($plusHaute)."
+        }
     }
 } else {
     if ($Essai -or $ZipLocal -or $SansTest) { throw '-Essai, -ZipLocal et -SansTest ne vont qu''avec -Rust.' }
