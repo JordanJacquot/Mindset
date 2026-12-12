@@ -67,6 +67,7 @@ function Get-VerdictTests($Executions, [scriptblock]$Complet) {
 # 1. Les tests de GitHub de ce commit, avec la mise à jour depuis 2.18 (60 minutes au plus)
 if (-not $SansTest) {
     $limite = (Get-Date).AddMinutes(60)
+    $relance = $false
     while ($true) {
         $t = @(Get-Executions 'tests.yml')
         $v = Get-VerdictTests $t { param($Id) Test-JobMaj $Id }
@@ -81,7 +82,22 @@ if (-not $SansTest) {
             Write-Host "Essai : tests de GitHub du commit $commit $etat. Une vraie publication attendrait qu'ils réussissent." -ForegroundColor Yellow
             break
         }
-        if ($v -in 'rouge', 'incomplet') { throw "Publication annulée : la dernière exécution des tests de GitHub du commit $commit a échoué, ou la mise à jour depuis 2.18 n'a pas réussi ($($t[0].conclusion)) : $($t[0].url)" }
+        if ($v -eq 'rouge') { throw "Publication annulée : la dernière exécution des tests de GitHub du commit $commit a échoué ($($t[0].conclusion)) : $($t[0].url)" }
+        # (tests ciblés, sans la mise à jour depuis 2.18 : la suite complète est lancée sur ce commit, une fois, puis
+        # attendue, comme chez Jobmind et Nevermind. Leçon de la 3.1.5 : il fallait la lancer à la main.)
+        if ($v -eq 'incomplet') {
+            if ($relance) { throw "Publication annulée : les tests de GitHub du commit $commit n'ont pas tourné en entier (mise à jour depuis 2.18) : $($t[0].url)" }
+            $branche = ((Invoke-Outil git @('-C', $racine, 'rev-parse', '--abbrev-ref', 'HEAD')) -join '').Trim()
+            if ($branche -eq 'HEAD') { throw 'Publication annulée : aucune branche en cours (HEAD détaché).' }
+            Write-Host "Tests de GitHub du commit $commit : seulement une partie a tourné. Lancement de la suite complète..."
+            $null = Invoke-Outil gh @('workflow', 'run', 'tests.yml', '--repo', $Depot, '--ref', $branche, '-f', 'complet=true')
+            $relance = $true
+            $limite = (Get-Date).AddMinutes(60)
+            # (le temps que GitHub montre la nouvelle exécution)
+            $vue = (Get-Date).AddMinutes(2)
+            while ((Get-Date) -lt $vue -and @(Get-Executions 'tests.yml').Count -le $t.Count) { Start-Sleep -Seconds 10 }
+            continue
+        }
         if ((Get-Date) -gt $limite) { throw "Publication annulée : les tests de GitHub du commit $commit n'ont pas fini en 60 minutes." }
         Start-Sleep -Seconds 15
     }
